@@ -32,6 +32,12 @@
 
 这是实现缺口，不是文档缺口，记为 `known_gap` 而非待办。
 
+### 附带修掉的分叉
+
+`gate.py` 原本各持一套判断逻辑，v2 的四条新检查只进了 `validate_acceptance.py`。分叉的后果是**弱的那一个成为绕过路径**。
+现改为 `gate.py` 直接调用 `validate_acceptance.check`，只保留它独有的锚点注册表交叉校验与 `status.json` 合并。
+实测两工具判决完全一致：示例 `provisional` exit 1 / 0 blocker，反面样例 `unaccepted` exit 2 / 4 blocker。
+
 ### 新增文档
 
 `docs/93-cross-protocol-findings.md`：三条协议各自的可抄点、实装决策、以及不装的理由。
