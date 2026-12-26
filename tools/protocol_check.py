@@ -87,6 +87,62 @@ def check_prereg(c, root, blockers, warns, notes):
         notes.append("prereg precedes evidence by %d days ok" % int((t_ev - t_pre) / 86400))
 
 
+def check_quant(c, root):
+    """A number that is neither an evaluation nor a test, but is quoted outward.
+
+    Audit repos are full of these: a media figure reconciled against a launch ledger, a
+    measurement compared to a tolerance. They need no n or CI, but they do need to carry
+    their own verdict - and the two fields that decide whether anyone may cite them.
+    """
+    blockers, warns, notes = [], [], []
+    for k in ("id", "kind", "evidence", "value", "unit"):
+        if k not in c:
+            blockers.append("missing: %s" % k)
+    if blockers:
+        return blockers, warns, notes
+
+    ev = c.get("evidence")
+    if not isinstance(ev, str) or not ev:
+        blockers.append("evidence path must be a non-empty string")
+
+    reconciled = c.get("reconciled")
+    quotable = c.get("can_be_quoted")
+    if not isinstance(reconciled, bool):
+        blockers.append("reconciled must be true or false (no 'mostly')")
+    if not isinstance(quotable, bool):
+        blockers.append("can_be_quoted must be true or false")
+
+    if reconciled is False and quotable is True:
+        blockers.append("reconciled=false but can_be_quoted=true: an unreconciled figure "
+                        "must not be citable")
+
+    dev, tol = c.get("deviation_pct"), c.get("tolerance_pct")
+    if reconciled is True:
+        if dev is None or tol is None:
+            if c.get("derivation"):
+                notes.append("reconciled by derivation: %s" % str(c["derivation"])[:60])
+            else:
+                blockers.append("reconciled=true requires either deviation_pct+tolerance_pct "
+                                "or derivation (how the figure was built)")
+        elif abs(dev) > tol:
+            blockers.append("reconciled=true but |deviation|=%.2f%% exceeds tolerance %.2f%%: "
+                            "the verdict contradicts its own numbers" % (abs(dev), tol))
+        else:
+            notes.append("reconciled within tolerance (%.2f%% of %.2f%%)" % (abs(dev), tol))
+
+    if quotable is True and not c.get("quote_scope"):
+        blockers.append("can_be_quoted=true requires quote_scope (where this number may be used)")
+
+    sd = c.get("source_date")
+    if not sd:
+        warns.append("source_date missing: a figure without a date cannot age")
+    elif not re.match(r"^\d{4}-\d{2}-\d{2}$", str(sd)):
+        warns.append("source_date should be ISO YYYY-MM-DD, got %r" % sd)
+
+    check_prereg(c, root, blockers, warns, notes)
+    return blockers, warns, notes
+
+
 def check_agent(c, root):
     blockers, warns, notes = [], [], []
     missing = [k for k in AGENT_REQUIRED if k not in c]
@@ -330,6 +386,8 @@ def main():
             if n_stat_claims > 1 and declared < n_stat_claims:
                 warns.append("declares n_tests=%s but this file has %d stat_test claims: "
                              "possible unreported tests (file-drawer)" % (declared, n_stat_claims))
+        elif kind == "quant_claim":
+            blockers, warns, notes = check_quant(c, args.repo)
         elif kind == "general":
             blockers, warns, notes = [], ["kind=general: no protocol applies, claim is descriptive only"], []
         else:
@@ -344,7 +402,7 @@ def main():
     if lint:
         worst = max(worst, 1)
 
-    out = {"protocols": ["EVAL-005", "STAT-006"], "version": "v0.4.0", "n_claims": len(claims),
+    out = {"protocols": ["EVAL-005", "STAT-006"], "version": "v0.4.2", "n_claims": len(claims),
            "results": results,
            "doc_lint": [{"file": f, "line": l, "phrase": p, "kind": k} for f, l, p, k in lint],
            "verdict": {0: "pass", 1: "pass_with_warnings", 2: "fail"}[worst]}
