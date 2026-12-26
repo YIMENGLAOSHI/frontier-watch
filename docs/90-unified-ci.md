@@ -191,3 +191,33 @@ python tools/repro_bounds.py --trials 1.020,0.990,1.010,1.000,0.980 --new 1.005
 ## 升级注意
 
 13 个审计仓的工作流 checkout 的是 `frontier-watch@main`，因此 v0.4.0 的检查对它们**立即生效**，无需改各仓文件。新增字段全部可选，旧 `claims.json` 不会因此报错；但一旦声明了 `judge` / `comparison` / `prereg`，对应硬规则立即生效。
+
+## v0.4.2 新增 kind：`quant_claim`（口径裁决）
+
+`agent_eval` 和 `stat_test` 之外，审计仓还有第三类数字：既不是评测也不是检验，但**会被对外引用**。
+典型形态是"媒体口径 4 万+ 与分项之和 3.8 万对账偏差 5.3%，在 10% 阈内，可引用；5.3 万口径偏差 39.5%，不得引用"。
+
+这类数字不需要 `n` 和 CI，但它自带一个判决——**能不能引用**。判决必须与其数字自洽。
+
+### 必填与判级
+
+| 字段 | 缺失/矛盾 | 判级 |
+|---|---|---|
+| `id` `kind` `evidence` `value` `unit` | 缺任一 | blocker |
+| `reconciled` 必须为布尔 | 缺或写成「部分成立」 | blocker |
+| `can_be_quoted` 必须为布尔 | 缺 | blocker |
+| `reconciled=false` 且 `can_be_quoted=true` | 未对账却声明可引用 | blocker |
+| `reconciled=true` 缺 `deviation_pct`+`tolerance_pct` 且无 `derivation` | 判决无依据 | blocker |
+| `reconciled=true` 但 `|deviation|>tolerance` | 判决与自身数字矛盾 | blocker |
+| `can_be_quoted=true` 缺 `quote_scope` | 没说能在哪用 | blocker |
+| `source_date` 缺失或非 ISO | — | warning |
+
+### 为什么不要求 n
+
+要求它是错的：外推分项之和不需要样本量，需要对账过程。所以 `reconciled=true` 允许两种依据——
+偏差在容差内（`deviation_pct`+`tolerance_pct`），或给得出构造过程的 `derivation`（如「千帆 1.5 万 + GW 1.3 万 + 鸿鹄 1 万」）。
+
+### 为什么这条规则值得写
+
+一个仓库最容易出错的地方不是算错，是**把不该引用的数字引用出去**。`can_be_quoted` 与 `reconciled`
+一旦被机器绑定，删掉文档里那句「不得引用」就不再能悄悄绕过——CI 会红。
