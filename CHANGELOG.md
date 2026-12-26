@@ -1,5 +1,37 @@
 # CHANGELOG
 
+## 2026-12-26 — v0.6.0
+
+`claim_scan.py` 只扫 Markdown，于是 `solid-state-audit` 报了 0 条候选——它的 14 行宣称全在 `ledger/claims.csv` 里。
+一份干净的 Markdown 扫描结果不等于"本仓无宣称"，只等于"宣称不在 Markdown 里"。这一版让它去看台账。
+
+### 改了什么
+
+- 新增 CSV/TSV 台账扫描：按表头逐行拼成 `列名=值`，复用同一套信号判定，位置报真实行号（表头算第 1 行）。
+- 新增 JSON 台账扫描：只认 list-of-objects 结构，且只沿语义键（`claims` / `statements` / `results` / `findings` 等）下钻；超过 150 KB 的 JSON 视为原始采集数据跳过。
+- 候选增加 `src` 字段（`md` / `table`），清单表格多一列「来源」，正文分开报 Markdown 与台账条数。
+- `--no-tables` 恢复 v0.4.3 行为；`--max-tables` 控制台账数量（默认 20，按 `ledger` / `claims` / `registry` / `results` 路径优先）。
+
+### 一个必须精确的跳过规则
+
+第一版把 `claims.json` 按文件名整个跳过，结果 `materials-ria-audit` 的 `registry/claims/*.claim.json` 也一起被跳过——
+而那是它的**自有权威台账**，正是最该扫的东西。现在只跳过 `protocols/claims.json` 与 `protocols/claims.example.json`
+两个精确路径（后缀匹配，绝对路径也生效）。门禁登记文件是本工具的**输出**，自有台账是**输入**，两者不能共用一个文件名规则。
+
+### 实测
+
+| 仓 | v0.4.3 | v0.6.0 |
+|---|---|---|
+| `solid-state-audit` | Markdown 3 个文件，0 条候选 | 台账 1 个文件，**8 条**候选（含第 14 行「320 家仅 9 家」） |
+
+漏报仍在：纯数值列（`energy_density_wh_kg=400`）没有百分号或倍数时抓不到。台账 14 行只扫出 8 条，
+其余 6 行要靠人看。这一条已写进清单模板的「已知漏报」。
+
+### 顺带发现
+
+`garden-simulator` 的 `engine/sim_selftest.py` 从未覆盖 `residual_attribution.py`：分解能算、变点能找，但没人证明它算对。
+已在该仓 SIM-002 扩展里补了 17 条断言，见 `protocols/residual_attribution.md` 第 7 节。
+
 ## 2026-12-26 — v0.4.3
 
 `claim_scan.py` 打出的位置可能是错的，这一版让它自己知道。
