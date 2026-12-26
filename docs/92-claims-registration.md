@@ -10,7 +10,7 @@ v0.3.0 把协议引用挂到了 13 个审计仓，每仓三个文件：`PROTOCOL
 
 ## 办法
 
-`tools/claim_scan.py`：扫 Markdown，把带数字的表述连位置一起摆出来。不判真伪，不写 claims.json。
+`tools/claim_scan.py`：扫 Markdown **与 CSV/TSV/JSON 台账**，把带数字的表述连位置一起摆出来。不判真伪，不写 claims.json。
 
 ```bash
 python tools/claim_scan.py --path . --out protocols/claims-todo.md
@@ -57,10 +57,11 @@ python tools/claim_scan.py --repos YIMENGLAOSHI/medimaging-audit --json
 
 | 类型 | 说明 |
 |---|---|
-| 漏报 | 中文数字（"三倍""一半"）、区间（"60 到 80"）、表格跨行的数值 |
-| 误报 | 预注册阈值表、预算金额表、审计判据 |
+| 漏报 | 中文数字（"三倍""一半"）、区间（"60 到 80"）、表格跨行的数值、纯数值列（`energy_density_wh_kg=400`） |
+| 误报 | 预注册阈值表、预算金额表、审计判据、`data/*.json` 里的原始采集统计量 |
 
-`solid-state-audit` 命中 0 条，但它只有 3 个 Markdown。**0 候选不等于 0 宣称**，只等于扫描器没抓到。
+`solid-state-audit` 在 v0.4.3 下命中 0 条，因为它只有 3 个 Markdown。**0 候选不等于 0 宣称**，只等于扫描器没抓到。
+"扫描器没抓到"和"本仓没有宣称"在清单上长得一模一样，区别要靠换一种扫法才能分开。下面一节就是那次换法。
 
 ## 一条判断
 
@@ -75,3 +76,37 @@ python tools/claim_scan.py --repos YIMENGLAOSHI/medimaging-audit --json
 
 现在每条候选带 `exists` 字段，不存在的位置在清单里以 `⚠` 前缀标出，模板顶部写明「登记前必须换成仓库内真实路径」。
 本轮重扫后，`materials-ria-audit`（18 条）与 `medimaging-audit`（16 条）已全部解析到真实路径，无 ⚠ 条目。
+
+## 台账也是宣称（v0.6.0）
+
+`solid-state-audit` 那 0 条候选是个假警报：它的 14 行宣称全在 `ledger/claims.csv` 里，一行 Markdown 都没写。
+**把数字换个文件格式存，它不会因此不算宣称**，只会让只扫 Markdown 的工具漏掉它。而漏掉的方式很体面——清单上写「0 条候选」，
+读起来像"这仓很干净"。
+
+v0.6.0 让扫描器看台账：
+
+- CSV/TSV：按表头逐行拼成 `列名=值`，复用同一套信号判定，位置报真实行号（表头算第 1 行）。
+- JSON：只认 list-of-objects，且只沿 `claims` / `statements` / `results` / `findings` 这类语义键下钻；超过 150 KB 视为原始采集数据跳过。
+- 候选带 `src` 字段（`md` / `table`），清单多一列「来源」，正文分开报两类条数。
+- `--no-tables` 回到 v0.4.3 行为。
+
+### 跳过规则必须按路径而不是文件名
+
+第一版图省事，把 `claims.json` 这个文件名整个跳过，结果 `materials-ria-audit` 的 `registry/claims/*.claim.json`
+也被跳过——那恰恰是它的**自有权威台账**，最该扫的东西。
+
+现在只跳过 `protocols/claims.json` 与 `protocols/claims.example.json` 两个精确路径（后缀匹配，绝对路径同样生效）。
+道理很直白：**门禁登记文件是本工具的输出，自有台账是它的输入**，两者不该共用一个文件名规则。
+输出被当成输入扫，会把每一条已登记的 claim 重新报成"未登记"。
+
+### 实测
+
+| 仓 | v0.4.3 | v0.6.0 |
+|---|---|---|
+| `solid-state-audit` | Markdown 3 个，0 条候选 | 台账 1 个，**8 条**候选 |
+
+第 14 行「320 家企业仅 9 家通过认证、淘汰率 97.2%」正是该仓最需要被守住的那条（AI 生成虚假新闻，不可引用），
+在此之前它连清单都没进。
+
+台账 14 行只扫出 8 条，其余 6 行是纯数值列（`energy_density_wh_kg=400`、`260-480`）或没有百分号与倍数。
+**这个漏报没有修，写进了模板的「已知漏报」。** 假装的覆盖率比 0 覆盖率更危险。
