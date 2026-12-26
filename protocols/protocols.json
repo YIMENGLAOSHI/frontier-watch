@@ -1,5 +1,5 @@
 {
-  "version": "v0.4.0",
+  "version": "v0.5.0",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -45,9 +45,18 @@
         "path": "framework/acceptance/",
         "implemented": true,
         "checks": [
-          "validate_acceptance.py",
-          "gate.py"
-        ]
+          "framework/acceptance/validate_acceptance.py",
+          "framework/acceptance/gate.py",
+          "framework/acceptance/acceptance.schema.json"
+        ],
+        "v0_4_checks": [
+          "exact_checker_version",
+          "exit_code_meaning",
+          "coverage_boundary",
+          "bit_identical_evidence"
+        ],
+        "version": "v2",
+        "note": "v2 于 2026-12-26 推送；coverage 现为必填，旧记录不补判 unaccepted"
       }
     },
     {
@@ -83,6 +92,10 @@
         "implemented": true,
         "checks": [
           "residual_attribution.py"
+        ],
+        "known_gap": "缺候选模型类比较（边际似然），当前只做方差分解+CUSUM；见 docs/93",
+        "deferred": [
+          "decision_threshold"
         ]
       }
     },
@@ -118,7 +131,12 @@
         "implemented": true,
         "checks": [
           "admission_check.py"
-        ]
+        ],
+        "deferred": [
+          "dp_epsilon",
+          "sample_level_privacy"
+        ],
+        "deferred_reason": "需先核对 admission_check.py 既有 22 项检查，避免重复字段；见 docs/93"
       }
     },
     {
