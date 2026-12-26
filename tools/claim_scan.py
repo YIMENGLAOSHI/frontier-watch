@@ -80,6 +80,8 @@ __TABLE__
 
 清单里出现不等于有问题；清单里不出现也不等于没问题。
 
+**位置带 ⚠ 前缀的**：该路径在仓库文件树里不存在。登记前必须换成仓库内真实路径，否则 `evidence` 会指向不存在的文件，门禁无法核对。
+
 ## 当前状态
 
 __STATUS__
@@ -132,6 +134,8 @@ def scan_local(root, max_files=14):
         except OSError:
             continue
         cands += scan_text(text, os.path.relpath(p, root))
+    for c in cands:
+        c["exists"] = os.path.exists(os.path.join(root, c["file"]))
     return {"repo": os.path.basename(os.path.abspath(root)), "n_files": len(mds), "candidates": cands}
 
 
@@ -164,6 +168,9 @@ def scan_remote(repo, max_files=14):
         except Exception:
             continue
         cands += scan_text(text, p)
+    known = set(paths)
+    for c in cands:
+        c["exists"] = c["file"] in known
     return {"repo": repo, "n_files": len(mds), "candidates": cands}
 
 
@@ -175,7 +182,10 @@ def render(res):
             ex = c["excerpt"].replace("|", "\\|")
             if len(ex) > 96:
                 ex = ex[:93] + "..."
-            rows.append("| `%s:%d` | %s | %s | %s |" % (c["file"], c["line"], c["kind"], ",".join(c["signals"]), ex))
+            loc = "%s:%d" % (c["file"], c["line"])
+            if c.get("exists") is False:
+                loc = "\u26a0 " + loc
+            rows.append("| `%s` | %s | %s | %s |" % (loc, c["kind"], ",".join(c["signals"]), ex))
         table = "\n".join(rows) + "\n\n"
         status = "%d 条候选，**均未登记**。在登记之前，本仓的量化结论对外不成立。\n" % len(cands)
     else:
