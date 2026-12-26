@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: 577767eaf11c5fff5aa49c15a3292af0_f3bb2c4d00ff11f292fc5254008d8a86
+    ReservedCode1: ykA/ZpMiHLWAT+EcPtY1NRUnl/hMOJxGFyKq/rfjW1JhF0i5vhKmPRrUUMk3qkeAPo87sUYvcl5o45LtcIB1ErqsNmZtg0THr+YekA1dpV/VddNZBriOjSLCzDup5H/hJBLBoqtVPOCCCs1Zg/PZGfOsYXAA6wFJgUMdmYs3HR3yH6ZgqGiPKNe1bdk=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: 577767eaf11c5fff5aa49c15a3292af0_f3bb2c4d00ff11f292fc5254008d8a86
+    ReservedCode2: ykA/ZpMiHLWAT+EcPtY1NRUnl/hMOJxGFyKq/rfjW1JhF0i5vhKmPRrUUMk3qkeAPo87sUYvcl5o45LtcIB1ErqsNmZtg0THr+YekA1dpV/VddNZBriOjSLCzDup5H/hJBLBoqtVPOCCCs1Zg/PZGfOsYXAA6wFJgUMdmYs3HR3yH6ZgqGiPKNe1bdk=
+---
+
 # 90 统一 CI：EVAL-005 + STAT-006
 
 ## 为什么这两个协议要合并成一道门
@@ -122,3 +133,55 @@ python tools/protocol_check.py --claims protocols/claims.json --docs .
 
 - `pass^k` 的区间只给了"全成功"情形的精确下界；部分成功时需 Clopper-Pearson 完整实现，当前未做。
 - 文档 lint 是行级匹配，跨行表述（"显著"在一行、"提升"在下一行）检不出。
+*（内容由AI生成，仅供参考）*
+
+## v0.4.0 新增检查（阈值依据见 91）
+
+v0.3.0 只做了字段存在性检查。v0.4.0 加的是**字段之间的一致性**——存在但自相矛盾的声明，比缺失更能说明问题。
+
+| 检查 | 触发条件 | 判级 |
+|---|---|---|
+| CI 与 n 自洽 | `ci95 < 0.4 ×` 二项区间下界（按 `pass^k`、`n`、`repeats` 计算） | blocker |
+| 裁判校正 | LLM 裁判缺 `sensitivity`/`specificity`/`labeled_n` | blocker |
+| 裁判无信息 | `sensitivity + specificity ≤ 1` | blocker |
+| 跨版本比较未钉版本 | `comparison.type=cross_version/cross_harness/leaderboard` 缺 `harness.version` 或 `task_set_hash` | blocker |
+| 预注册时序倒置 | `prereg` 文件首次提交时间晚于 `evidence` | blocker |
+| 选择偏差 | `reported_stat ∈ {max,best,best_of}` | blocker |
+| 中途查看数据 | `sequential.peeking=true` 且无 `alpha_spending` | blocker |
+| 覆盖率≠准确率 | `coverage_at_k − selected_accuracy > 0.3` | warning |
+| 阴性无等价边界 | `conclusion=null` 且无 `equivalence_margin` | warning |
+| 成本不可复现 | `budget` 缺 `price_date` 或 `time_budget_min` | warning |
+| 漏报检验 | 本文件 `stat_test` 条数 > 某条声明的 `n_tests` | warning |
+
+新增可选字段：
+
+```json
+{
+  "judge": {"type": "llm", "sensitivity": 0.90, "specificity": 0.85, "labeled_n": 200},
+  "harness": {"name": "tau2", "version": "2.0.0", "task_set_hash": "abcdef1234567890"},
+  "comparison": {"type": "cross_version"},
+  "coverage_at_k": 0.98,
+  "selected_accuracy": 0.42,
+  "reported_stat": "mean",
+  "prereg": {"path": "docs/prereg.md"},
+  "sequential": {"peeking": true, "alpha_spending": "O'Brien-Fleming"},
+  "equivalence_margin": 0.05,
+  "budget": {"multiplier": 1.0, "time_budget_min": 30, "price_date": "2026-12-26"}
+}
+```
+
+文档 lint 增加跨行匹配：本行与下一行拼接后仍命中禁词且无链接时，报 `cross-line`，供人工确认。
+
+## 复现相容性工具
+
+`tools/repro_bounds.py` 实现 ReproBridge 的双边区间判定，与双门（`REPRO-004`）配合使用：
+
+```bash
+python tools/repro_bounds.py --trials 1.020,0.990,1.010,1.000,0.980 --new 1.005
+```
+
+退出码 0 相容、1 不相容。双门判"能不能算复现"，本工具判"数字差多少还算同一个数"——**先判相容，再过双门**。
+
+## 升级注意
+
+13 个审计仓的工作流 checkout 的是 `frontier-watch@main`，因此 v0.4.0 的检查对它们**立即生效**，无需改各仓文件。新增字段全部可选，旧 `claims.json` 不会因此报错；但一旦声明了 `judge` / `comparison` / `prereg`，对应硬规则立即生效。
