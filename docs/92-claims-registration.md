@@ -67,3 +67,11 @@ python tools/claim_scan.py --repos YIMENGLAOSHI/medimaging-audit --json
 这一步的价值不在清单本身，在把"要不要为这个数字负责"变成一次显式选择。空 `claims.json` 是沉默，沉默在协议里等于没有结论——但读者不会这么理解，读者会把文档里的数字当结论。
 
 **沉默是最贵的一种不声明。**
+
+## 位置可能不存在（v0.4.3 修复）
+
+首轮清单里 `materials-ria-audit` 的 `KAIROS_PROPHET.md`、`RETRACTION_LAUNDERING_STUDY.md` 在仓库根都不存在，
+真实路径是 `experiments/prophet/` 与 `results/` 下的同名文件。原因是从本地镜像目录生成，未按仓库树校正。
+
+现在每条候选带 `exists` 字段，不存在的位置在清单里以 `⚠` 前缀标出，模板顶部写明「登记前必须换成仓库内真实路径」。
+本轮重扫后，`materials-ria-audit`（18 条）与 `medimaging-audit`（16 条）已全部解析到真实路径，无 ⚠ 条目。
