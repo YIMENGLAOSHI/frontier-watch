@@ -1,23 +1,53 @@
 {
   "repo": "example",
-  "note": "复制到目标仓 protocols/claims.json 后填写；未列出的数字不进门禁。",
+  "protocols_version": "v0.4.0",
+  "note": "复制到目标仓 protocols/claims.json 后填写；未列出的数字不进门禁。新增字段全部可选。",
   "claims": [
     {
       "id": "agent-pipeline-v2",
       "kind": "agent_eval",
       "evidence": "docs/agent_eval_2026-12.md",
+      "prereg": {
+        "path": "docs/prereg_2026-12.md"
+      },
       "k": 5,
       "n": 100,
       "pass_at_k": 0.99,
       "pass_pow_k": 0.078,
       "ci95": 9.0,
       "paired": true,
-      "repeats": 3
+      "repeats": 3,
+      "reported_stat": "mean",
+      "coverage_at_k": 0.98,
+      "selected_accuracy": 0.42,
+      "judge": {
+        "type": "llm",
+        "model": "judge-v3",
+        "sensitivity": 0.9,
+        "specificity": 0.85,
+        "labeled_n": 200
+      },
+      "harness": {
+        "name": "tau2",
+        "version": "2.0.0",
+        "task_set_hash": "abcdef1234567890"
+      },
+      "comparison": {
+        "type": "within_version"
+      },
+      "budget": {
+        "multiplier": 1.0,
+        "time_budget_min": 30,
+        "price_date": "2026-12-26"
+      }
     },
     {
       "id": "coverage-improvement",
       "kind": "stat_test",
       "evidence": "docs/coverage_report.md",
+      "prereg": {
+        "path": "docs/prereg_2026-12.md"
+      },
       "multiplicity": {
         "method": "holm",
         "n_tests": 6
@@ -28,7 +58,15 @@
       },
       "leak_status": "answered",
       "merged": false,
-      "conclusion": "difference"
+      "conclusion": "difference",
+      "sequential": {
+        "peeking": false
+      },
+      "calibration": {
+        "ece": 0.04,
+        "bins": 15,
+        "n_samples": 5000
+      }
     }
   ]
 }
