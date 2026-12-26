@@ -162,6 +162,11 @@ def check_agent(c, root):
                 corr = rogan_gladen(pak, sens, spec)
                 if corr is None:
                     blockers.append("judge uninformative (sensitivity + specificity <= 1)")
+                elif corr > 1.0 or corr < 0.0:
+                    blockers.append("judge-corrected rate %.3f outside [0,1]: with sen=%.2f spe=%.2f the "
+                                    "judge cannot resolve a true rate near %.3f - improve the judge or "
+                                    "report the observed value as a lower bound"
+                                    % (corr, sens, spec, pak))
                 else:
                     notes.append("judge-corrected pass@k = %.3f (observed %.3f, sen %.2f spe %.2f, n_label %s)"
                                  % (corr, pak, sens, spec, judge.get("labeled_n")))
@@ -247,9 +252,18 @@ def check_stat(c, root):
 
 
 def lint_docs(root):
+    """Flag assertions that carry a verdict word but no source.
+
+    Two false-positive classes are excluded on purpose:
+      - text inside fenced code blocks or inline code spans (a doc that *lists* the banned
+        words, like the protocol spec itself, must not flag itself)
+      - the phrase wrapped in quotes/brackets (「基本成立」), which is a mention, not an assertion
+    """
     hits = []
     if not root or not os.path.isdir(root):
         return hits
+    fence = re.compile(r"^\s*(```|~~~)")
+    quoted = re.compile(r"[「『\"'`]%s[」』\"'`]")
     for dp, dirs, names in os.walk(root):
         dirs[:] = [d for d in dirs if d not in (".git", ".lake", "node_modules", ".frontier-watch", ".github")]
         for n in names:
@@ -261,14 +275,28 @@ def lint_docs(root):
             except OSError:
                 continue
             lines = text.splitlines()
-            for i, line in enumerate(lines):
-                # 跨行兜底：本行与下一行拼接后再匹配，命中则提示需人工确认
-                window = line + (lines[i + 1] if i + 1 < len(lines) else "")
+            in_fence = False
+            for i, raw in enumerate(lines):
+                if fence.match(raw):
+                    in_fence = not in_fence
+                    continue
+                if in_fence:
+                    continue
+                line = re.sub(r"`[^`]*`", "", raw)
+                nxt = re.sub(r"`[^`]*`", "", lines[i + 1] if i + 1 < len(lines) else "")
                 for b in BANNED:
-                    if b in line and "http" not in line:
-                        hits.append((os.path.relpath(p, root), i + 1, b, "line"))
-                    elif b not in line and b in window and "http" not in window:
-                        hits.append((os.path.relpath(p, root), i + 1, b, "cross-line"))
+                    pattern = quoted.pattern % re.escape(b)
+                    if b in line:
+                        if not re.search(pattern, raw) and "http" not in line:
+                            hits.append((os.path.relpath(p, root), i + 1, b, "line"))
+                        continue
+                    # 真正的跨行断词：本行以短语前半截结尾、下一行以前半截之后开始
+                    if "http" in line or "http" in nxt:
+                        continue
+                    for k in range(1, len(b)):
+                        if line.rstrip().endswith(b[:k]) and nxt.lstrip().startswith(b[k:]):
+                            hits.append((os.path.relpath(p, root), i + 1, b, "cross-line"))
+                            break
     return hits
 
 
