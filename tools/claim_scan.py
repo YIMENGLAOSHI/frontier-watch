@@ -146,7 +146,11 @@ def scan_remote(repo, max_files=14):
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
 
     def api(url):
-        r = urllib.request.Request(url)
+        tok = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+        h = {"Accept": "application/vnd.github+json", "User-Agent": "claim_scan"}
+        if tok:
+            h["Authorization"] = "Bearer " + tok
+        r = urllib.request.Request(url, headers=h)
         r.add_header("User-Agent", "claim-scan")
         r.add_header("Accept", "application/vnd.github+json")
         if token:
