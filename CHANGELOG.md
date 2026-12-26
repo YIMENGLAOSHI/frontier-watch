@@ -1,5 +1,41 @@
 # CHANGELOG
 
+## 2026-12-26 — v0.4.2
+
+新增第三种 claim 类型 `quant_claim`：既不是评测也不是检验，但会被对外引用的数字。
+
+### 为什么需要它
+
+`claim_scan.py` 扫出 77 条候选，其中价值最高的一类无法归类：
+`leo-constellation-audit` 的「媒体口径 4 万+ 与 3.8 万分项对账，偏差 5.3%，可引用；5.3 万口径偏差 39.5%，不得引用」。
+它是 `stat_test` 吗？不是，没有假设检验。是 `general` 吗？也不是，它决定一个数字能不能对外用。
+
+### 规则
+
+`reconciled` 与 `can_be_quoted` 必须为布尔并被机器互相绑定：**未对账却声明可引用 → blocker**。
+`reconciled=true` 但 `|deviation| > tolerance` → blocker（判决与自身数字矛盾）。
+`can_be_quoted=true` 缺 `quote_scope` → blocker（没说能在哪用）。
+不要求 `n`：分项求和不需要样本量，需要对账过程，故允许 `derivation` 替代偏差。
+
+### 首个真实登记
+
+`leo-constellation-audit/protocols/claims.json` 从空声明变为 3 条，全部逐字取自 `docs/RESULTS.md` 第 16–20 行：
+
+| claim | 值 | 判决 | 可引用 |
+|---|---|---|---|
+| `wanxing-total-38k` | 38000 颗 | 由分项求和（derivation） | 是 |
+| `media-40k` | 40000 颗 | 偏差 5.3% ≤ 10% 阈 | 是 |
+| `media-53k` | 53000 颗 | 偏差 39.5%，「3 万」无官方分项 | **否** |
+
+实测 exit 1：三条全部 SUPPORTED_WITH_WARNINGS，唯一警告是 `source_date missing`——文档确实没写这个数何时成立。
+这警告是对的，不是噪音。
+
+### 传播
+
+13 仓工作流已指向 `frontier-watch@main`，`quant_claim` 对全部生效。11 仓仍是空声明。
+
+---
+
 ## 2026-12-26 — v0.5.0
 
 补另外三条协议的现场依据。结果是一条实装、一条明确不装、一条定位出真实缺口。
