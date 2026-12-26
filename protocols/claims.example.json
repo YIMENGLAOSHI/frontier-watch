@@ -1,6 +1,6 @@
 {
   "repo": "example",
-  "protocols_version": "v0.4.0",
+  "protocols_version": "v0.4.2",
   "note": "复制到目标仓 protocols/claims.json 后填写；未列出的数字不进门禁。新增字段全部可选。",
   "claims": [
     {
@@ -67,6 +67,30 @@
         "bins": 15,
         "n_samples": 5000
       }
+    },
+    {
+      "id": "media-40k",
+      "kind": "quant_claim",
+      "evidence": "docs/RESULTS.md",
+      "value": 40000,
+      "unit": "satellites",
+      "source_date": "2026-11-30",
+      "reconciled": true,
+      "deviation_pct": 5.3,
+      "tolerance_pct": 10,
+      "can_be_quoted": true,
+      "quote_scope": "对外可引用，偏差在 10% 阈内"
+    },
+    {
+      "id": "media-53k",
+      "kind": "quant_claim",
+      "evidence": "docs/RESULTS.md",
+      "value": 53000,
+      "unit": "satellites",
+      "reconciled": false,
+      "deviation_pct": 39.5,
+      "can_be_quoted": false,
+      "note": "「3 万」无官方分项，口径不成立"
     }
   ]
 }
