@@ -354,6 +354,12 @@
       "tools/protocol_check.py",
       "tools/repro_bounds.py"
     ],
-    "version": "v0.4.0"
+    "version": "v0.4.2"
+  },
+  "claim_kinds": {
+    "agent_eval": "EVAL-005",
+    "stat_test": "STAT-006",
+    "quant_claim": "EVAL-005/STAT-006 共用（口径裁决）",
+    "general": "描述性，不构成结论"
   }
 }
