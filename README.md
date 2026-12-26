@@ -47,3 +47,17 @@
 - `revoked`：曾接受，后因环境 / 目标 / 数据变化失效
 
 **没有第五种状态。** 不允许用"基本成立""大致可靠"这类表述替代。
+
+## 落地状态（v0.2.0）
+
+协议已不只是文档，4 个仓库有可执行校验器：
+
+| 协议 | 落点仓库 | 状态 |
+|---|---|---|
+| `FA-001` | `TOE-SYLVA/framework/acceptance/` | 已落地，含 schema + 双校验器 + 信任锚登记 |
+| `SIM-002` | `garden-simulator/engine/residual_attribution.py` | 已落地，实测通过 |
+| `DATA-003` | `garden-contamination/tools/admission_check.py` | 已落地，含人类可填模板 |
+| `REPRO-004` | `garden-registry/tools/dual_gate.py` | 已落地，实测通过 |
+| `EVAL-005` / `STAT-006` | 待接入 | 协议已定，无校验器 |
+
+`toe-verification` 已归档（只读），接受门改放 `TOE-SYLVA`；`status.json` 仍由归档仓的 `status_deriver` 产出。
