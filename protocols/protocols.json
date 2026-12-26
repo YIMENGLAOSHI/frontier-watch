@@ -1,5 +1,5 @@
 {
-  "version": "v0.3.0",
+  "version": "v0.4.0",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -150,8 +150,13 @@
         "path": "tools/dual_gate.py",
         "implemented": true,
         "checks": [
-          "dual_gate.py"
-        ]
+          "tools/dual_gate.py",
+          "tools/repro_bounds.py"
+        ],
+        "v0_4_checks": [
+          "repro_bounds compatibility interval"
+        ],
+        "note": "双门判是否算复现；repro_bounds 判数字差多少仍算同一个数，先相容后过门"
       }
     },
     {
@@ -181,8 +186,9 @@
         "path": "tools/protocol_check.py",
         "implemented": true,
         "checks": [
-          "tools/protocol_check.py",
+          "tools/protocol_check.py#check_agent",
           "docs/90-unified-ci.md",
+          "docs/91-field-calibration.md",
           "protocols/claims.example.json"
         ],
         "requires_claims_file": "protocols/claims.json",
@@ -201,6 +207,15 @@
           "eda-coverage-audit",
           "cavegs-audit",
           "ai-compute-audit"
+        ],
+        "v0_4_checks": [
+          "ci_vs_n",
+          "judge_sensitivity",
+          "judge_informativeness",
+          "harness_pinning",
+          "prereg_order",
+          "selection_bias",
+          "coverage_vs_selected"
         ]
       },
       "implemented": true
@@ -232,7 +247,8 @@
         "implemented": true,
         "checks": [
           "tools/protocol_check.py#check_stat",
-          "docs/90-unified-ci.md"
+          "docs/90-unified-ci.md",
+          "docs/91-field-calibration.md"
         ],
         "requires_claims_file": "protocols/claims.json",
         "ci_workflow": ".github/workflows/protocols.yml",
@@ -252,7 +268,14 @@
           "ai-compute-audit"
         ],
         "shared_gate_with": "EVAL-005",
-        "note": "两道协议合并为单一 exit code 门禁，避免各仓装两套工具"
+        "note": "两道协议合并为单一 exit code 门禁，避免各仓装两套工具",
+        "v0_4_checks": [
+          "tost_margin",
+          "sequential_peeking",
+          "selection_bias",
+          "unreported_tests",
+          "budget_price_date"
+        ]
       },
       "implemented": true
     }
@@ -308,6 +331,11 @@
       "eda-coverage-audit",
       "cavegs-audit",
       "ai-compute-audit"
-    ]
+    ],
+    "toolkit_paths": [
+      "tools/protocol_check.py",
+      "tools/repro_bounds.py"
+    ],
+    "version": "v0.4.0"
   }
 }
