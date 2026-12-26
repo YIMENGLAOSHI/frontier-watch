@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0",
+  "version": "0.2.0",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -39,7 +39,16 @@
         "sylva-sva",
         "sylva-compile-baseline",
         "claim-proof-graph"
-      ]
+      ],
+      "landing": {
+        "repo": "TOE-SYLVA",
+        "path": "framework/acceptance/",
+        "implemented": true,
+        "checks": [
+          "validate_acceptance.py",
+          "gate.py"
+        ]
+      }
     },
     {
       "id": "SIM-002",
@@ -67,7 +76,15 @@
         "garden-sindy-null",
         "garden-opt-baseline",
         "garden-nv-char"
-      ]
+      ],
+      "landing": {
+        "repo": "garden-simulator",
+        "path": "engine/residual_attribution.py",
+        "implemented": true,
+        "checks": [
+          "residual_attribution.py"
+        ]
+      }
     },
     {
       "id": "DATA-003",
@@ -94,7 +111,15 @@
         "garden-pipeline",
         "garden-opendata-test",
         "garden-benchmark"
-      ]
+      ],
+      "landing": {
+        "repo": "garden-contamination",
+        "path": "tools/admission_check.py",
+        "implemented": true,
+        "checks": [
+          "admission_check.py"
+        ]
+      }
     },
     {
       "id": "REPRO-004",
@@ -119,7 +144,15 @@
         "garden-audit-live",
         "garden-self-audit",
         "garden-evidence-chain"
-      ]
+      ],
+      "landing": {
+        "repo": "garden-registry",
+        "path": "tools/dual_gate.py",
+        "implemented": true,
+        "checks": [
+          "dual_gate.py"
+        ]
+      }
     },
     {
       "id": "EVAL-005",
@@ -142,7 +175,13 @@
       ],
       "repos": [
         "ALL"
-      ]
+      ],
+      "landing": {
+        "repo": null,
+        "path": null,
+        "implemented": false,
+        "checks": []
+      }
     },
     {
       "id": "STAT-006",
@@ -164,7 +203,13 @@
       ],
       "repos": [
         "ALL"
-      ]
+      ],
+      "landing": {
+        "repo": null,
+        "path": null,
+        "implemented": false,
+        "checks": []
+      }
     }
   ],
   "counter_evidence": {
@@ -191,5 +236,6 @@
     "provisional",
     "unaccepted",
     "revoked"
-  ]
+  ],
+  "gap_fills": "docs/80-gap-fills.md"
 }
