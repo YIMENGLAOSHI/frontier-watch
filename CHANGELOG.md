@@ -1,5 +1,28 @@
 # CHANGELOG
 
+## 2026-12-26 — v0.4.3
+
+`claim_scan.py` 打出的位置可能是错的，这一版让它自己知道。
+
+### 问题
+
+首轮 13 仓清单里，`materials-ria-audit` 记的是 `KAIROS_PROPHET.md:3`、`RETRACTION_LAUNDERING_STUDY.md:7`，
+按这两条去仓库根 GET 返回 404。真实路径是 `experiments/prophet/KAIROS_PROPHET.md`、`results/RETRACTION_LAUNDERING_STUDY.md`。
+清单本身没有假数字，但它指向的位置不存在——照抄进 `claims.json` 的 `evidence`，门禁永远核不上，等于给了一条看不见的错误来源。
+
+### 改法
+
+`scan_local()` 与 `scan_remote()` 给每条候选补 `exists` 字段：本地用 `os.path.exists(join(root, file))`，远端用 tree 返回的路径集合判定。
+`render()` 对 `exists=false` 的位置加 `⚠` 前缀，清单开头写明「带 ⚠ 的登记前必须换成仓库内真实路径」。
+只标不删：位置判错不等于数字是假的，扫描器没有资格替人决定删哪条。
+
+### 顺带统一的口径：空声明必须写理由
+
+13 仓里有一批仓库本来就不该有 claim——`surgical-robot-audit` 的候选全是预注册判据（手术时间差 ≥20% = 定量揭示），
+`semi-equip-audit` 的 ±5% 是主判据且 C-S2 状态 `EXTERNAL_NOT_RUN`，`hopto-audit` 的 100 跳 ≥80% 同为判据。
+这三仓的 `claims.json` 现在写 `claims: []` 加 `zero_claim_reason`，说明「空是因为没有结果，不是因为没登记」。
+空数组和空理由在 CI 上同样是绿的，区别只在于：一个是查过了，一个是没查。
+
 ## 2026-12-26 — v0.4.2
 
 新增第三种 claim 类型 `quant_claim`：既不是评测也不是检验，但会被对外引用的数字。
