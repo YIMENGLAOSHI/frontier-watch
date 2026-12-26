@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Find quantitative assertions in Markdown so their authors can decide what to register.
+"""Find quantitative assertions in Markdown, CSV/TSV ledgers and JSON ledgers so their authors
+can decide what to register.
 
 Purpose: a repo with an empty protocols/claims.json passes the CI gate trivially, which means
 "adopted the protocol" and "constrained by the protocol" are different states. This tool bridges
@@ -15,19 +16,47 @@ and does not write claims.json - registration stays a human decision.
     # machine readable
     python tools/claim_scan.py --path . --json
 
+Why tables matter (v0.6.0): a repo can keep its real ledger in ledger/*.csv or registry/*.json and
+have almost no numbers in Markdown. Scanning Markdown alone reported 0 candidates for
+solid-state-audit while ledger/claims.csv held 14 rows of claims. A clean Markdown scan is not
+evidence that a repo has nothing to register - it may just mean the ledger lives elsewhere.
+
 What it catches: percentages, multipliers (x / 倍), money with a comparison verb, agent metrics.
-What it misses: Chinese numerals ("三倍", "一半"), ranges ("60 to 80"), numbers split across lines.
+What it misses: Chinese numerals ("三倍", "一半"), ranges ("60 to 80"), numbers split across lines,
+numbers packed purely in a numeric column with no percent sign (e.g. energy_density_wh_kg=400).
 What it over-reports: preregistered thresholds, budget tables, audit criteria - all of which are
 inputs rather than results, and should be registered as kind="general" or left out entirely.
 """
 import argparse
+import csv
+import io
 import json
 import os
 import re
 import sys
 
 SKIP_DIRS = (".git", ".github", "node_modules", "__pycache__", "venv", ".venv", ".lake")
+# Markdown we never scan: the protocol text itself, the generated todo list, changelogs.
 SKIP_NAMES = ("protocols.md", "changelog.md", "license.md", "claims-todo.md")
+# Table/JSON files we never scan: package manifests carry version numbers that are not claims.
+TABLE_SKIP_NAMES = ("package.json", "package-lock.json", "tsconfig.json", "composer.json")
+TABLE_SKIP_SUFFIX = ("-lock.json", ".lock.json")
+# The gate registry is the *output* of this process, so scanning it would report every registered
+# claim as an unregistered candidate. Skip it by exact path, not by basename: a repo may keep its
+# own authoritative ledger at registry/claims.json or registry/claims/*.claim.json, and those are
+# exactly the files worth scanning.
+GATE_REGISTRY = ("protocols/claims.json", "protocols/claims.example.json")
+TABLE_EXTS = (".csv", ".tsv")
+JSON_EXTS = (".json",)
+# A JSON blob larger than this is raw harvested data, not a ledger of stated claims.
+MAX_JSON_BYTES = 150_000
+# Only descend into dict values whose key looks like a ledger container.
+JSON_LEDGER_KEYS = ("claims", "claim", "statements", "statement", "conclusions", "conclusion",
+                    "results", "result", "findings", "finding", "entries", "items", "rows",
+                    "records", "checks", "assertions")
+# Columns that carry the human sentence of the claim, preferred for the excerpt.
+MAIN_COL_KEYS = ("claim_text", "claimtext", "claim", "statement", "text", "conclusion",
+                 "finding", "描述", "宣称", "结论", "表述")
 
 PCT = re.compile(r"\d+(?:\.\d+)?\s*%")
 MULT = re.compile(r"\d+(?:\.\d+)?\s*[×倍]")
@@ -48,9 +77,13 @@ TMPL = """# claims 待登记清单（自动扫描，非结论）
 
 规则：**未登记进 `claims.json` 的量化表述，对外不构成结论。**
 
-## 扫描结果
+## 扫描范围
 
-本仓共扫描 __NF__ 个 Markdown 文件，命中 __NC__ 条量化表述候选。
+本次扫描 __NF__ 个 Markdown 文件、__NT__ 个表格/JSON 台账文件，共命中 __NC__ 条量化表述候选
+（Markdown __NMD__ 条，台账 __NTB__ 条）。
+
+台账也算候选，是因为**宣称为不因换了文件格式就不算宣称**。把数字写进 `ledger/*.csv`
+或 `registry/*.json` 不会让它消失，只会让只扫 Markdown 的工具漏掉它。
 
 __TABLE__
 ## 怎么处理每一条
@@ -66,6 +99,10 @@ __TABLE__
 字段要求见 [docs/90-unified-ci.md](https://github.com/YIMENGLAOSHI/frontier-watch/blob/main/docs/90-unified-ci.md)，
 阈值依据见 [docs/91-field-calibration.md](https://github.com/YIMENGLAOSHI/frontier-watch/blob/main/docs/91-field-calibration.md)。
 
+**来自台账的候选**多一道工序：台账是自有权威记录，`protocols/claims.json` 只是门禁桥接。
+桥接时不要复制台账全文，只登记那些**对外会被人引用**的行；台账其余行留在原地，
+但它们同样受这条约束：未桥接 = 对外不构成结论。
+
 ## 建议 kind 的局限
 
 自动给出的 `agent_eval` / `stat_test` 只是按上下文词猜的：
@@ -76,7 +113,9 @@ __TABLE__
 ## 扫描器的已知漏报与误报
 
 - **漏**：中文数字（"三倍""一半"）、区间表述（"60 到 80"）、表格跨行的数值
+- **漏**：纯数值列（如 `energy_density_wh_kg=400`）没有百分号或倍数时抓不到，需人工看台账
 - **误**：预注册判据表里的阈值、预算表里的金额、审计判据（如 `≥20%` 是判据不是结果）
+- **误**：`data/*.json` 类原始采集数据里的统计量，不是本仓宣称
 
 清单里出现不等于有问题；清单里不出现也不等于没问题。
 
@@ -86,6 +125,24 @@ __TABLE__
 
 __STATUS__
 """
+
+
+def classify(s):
+    """Return (kind, signals) if the line looks like a quantitative claim, else None."""
+    has_pct, has_mult, has_money = bool(PCT.search(s)), bool(MULT.search(s)), bool(MONEY.search(s))
+    if not (has_pct or has_mult or (has_money and COMPARE.search(s))):
+        return None
+    kind = "agent_eval" if (AGENT.search(s) or SAMPLE.search(s)) else "stat_test"
+    sig = []
+    if has_pct:
+        sig.append("pct")
+    if has_mult:
+        sig.append("mult")
+    if has_money:
+        sig.append("money")
+    if COMPARE.search(s):
+        sig.append("compare")
+    return kind, sig
 
 
 def scan_text(text, rel):
@@ -100,33 +157,134 @@ def scan_text(text, rel):
         s = raw.strip()
         if len(s) < 8 or s.startswith(("|--", "|---")) or "frontier-watch/blob" in s or "protocols/claims" in s:
             continue
-        has_pct, has_mult, has_money = bool(PCT.search(s)), bool(MULT.search(s)), bool(MONEY.search(s))
-        if not (has_pct or has_mult or (has_money and COMPARE.search(s))):
+        c = classify(s)
+        if not c:
             continue
-        kind = "agent_eval" if (AGENT.search(s) or SAMPLE.search(s)) else "stat_test"
-        sig = []
-        if has_pct:
-            sig.append("pct")
-        if has_mult:
-            sig.append("mult")
-        if has_money:
-            sig.append("money")
-        if COMPARE.search(s):
-            sig.append("compare")
-        out.append({"file": rel, "line": i, "kind": kind, "signals": sig,
+        kind, sig = c
+        out.append({"file": rel, "pos": str(i), "src": "md", "kind": kind, "signals": sig,
                     "excerpt": re.sub(r"\s+", " ", s)[:110]})
     return out
 
 
-def scan_local(root, max_files=14):
-    mds = []
+def _main_cell(pairs):
+    for k, v in pairs:
+        if k.lower() in MAIN_COL_KEYS:
+            return v
+    return ""
+
+
+def scan_table(text, rel):
+    """Scan a CSV/TSV ledger row by row. Row numbers are real file line numbers."""
+    out = []
+    if text.startswith("\ufeff"):
+        text = text[1:]
+    delim = "\t" if rel.lower().endswith(".tsv") else ","
+    try:
+        rows = list(csv.reader(io.StringIO(text), delimiter=delim))
+    except Exception:
+        return out
+    if len(rows) < 2:
+        return out
+    head = [h.strip() for h in rows[0]]
+    if len(head) < 2:
+        return out  # a single column is a list, not a ledger
+    for i, row in enumerate(rows[1:], 2):
+        if not any(c.strip() for c in row):
+            continue
+        pairs = [(h, v.strip()) for h, v in zip(head, row)
+                 if v.strip() and v.strip().upper() not in ("NA", "N/A", "-")]
+        if not pairs:
+            continue
+        joined = " | ".join("%s=%s" % (h, v) for h, v in pairs)
+        c = classify(joined)
+        if not c:
+            continue
+        kind, sig = c
+        main = _main_cell(pairs)
+        out.append({"file": rel, "pos": str(i), "src": "table", "kind": kind, "signals": sig,
+                    "excerpt": re.sub(r"\s+", " ", (main or joined))[:110],
+                    "row": {h: v for h, v in pairs}})
+    return out
+
+
+def scan_json_ledger(text, rel):
+    """Scan a JSON ledger. Only list-of-objects structures count; arbitrary blobs are ignored."""
+    try:
+        doc = json.loads(text)
+    except Exception:
+        return []
+    out = []
+
+    def walk(node, depth, idx):
+        if depth > 3 or len(out) > 400:
+            return
+        if isinstance(node, list):
+            for i, it in enumerate(node, 1):
+                walk(it, depth + 1, idx + [str(i)])
+        elif isinstance(node, dict):
+            flat = {k: v for k, v in node.items() if isinstance(v, (str, int, float)) and not isinstance(v, bool)}
+            if len(flat) >= 3 and len(node) >= 3:
+                joined = " | ".join("%s=%s" % (k, v) for k, v in flat.items())
+                c = classify(joined)
+                if c:
+                    kind, sig = c
+                    pairs = [(k, str(v)) for k, v in flat.items()]
+                    main = _main_cell(pairs)
+                    out.append({"file": rel, "pos": "/".join(idx) or "1", "src": "table", "kind": kind,
+                                "signals": sig,
+                                "excerpt": re.sub(r"\s+", " ", (main or joined))[:110],
+                                "row": {k: str(v) for k, v in flat.items()}})
+            for k, v in node.items():
+                if isinstance(v, (list, dict)) and str(k).lower() in JSON_LEDGER_KEYS:
+                    walk(v, depth + 1, idx + [str(k)])
+
+    walk(doc, 0, [])
+    return out
+
+
+def _skip_table(rel):
+    """True if this table/JSON file must not be scanned.
+
+    The gate registry is matched by full path (suffix-matched, so absolute paths work too), not by
+    basename: a repo may keep its own authoritative ledger at registry/claims.json or
+    registry/claims/*.claim.json, and those are exactly the files worth scanning.
+    """
+    low = rel.lower().replace("\\", "/")
+    if any(low == g or low.endswith("/" + g) for g in GATE_REGISTRY):
+        return True
+    base = os.path.basename(low)
+    return base in TABLE_SKIP_NAMES or base.endswith(TABLE_SKIP_SUFFIX)
+
+
+def _collect(root):
+    mds, tables = [], []
     for dp, dirs, names in os.walk(root):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for n in names:
-            if n.lower().endswith(".md") and n.lower() not in SKIP_NAMES:
-                mds.append(os.path.join(dp, n))
+            low = n.lower()
+            p = os.path.join(dp, n)
+            if low.endswith(".md"):
+                if low not in SKIP_NAMES:
+                    mds.append(p)
+            elif low.endswith(TABLE_EXTS) or low.endswith(JSON_EXTS):
+                if _skip_table(p):
+                    continue
+                if low.endswith(JSON_EXTS):
+                    try:
+                        if os.path.getsize(p) > MAX_JSON_BYTES:
+                            continue
+                    except OSError:
+                        continue
+                tables.append(p)
     mds.sort(key=lambda p: (0 if os.path.basename(p).lower().startswith("readme") else 1, p))
-    mds = mds[:max_files]
+    # Ledgers first: they are where the numbers actually live.
+    tables.sort(key=lambda p: (0 if any(k in p.lower() for k in ("ledger", "claims", "registry", "result")) else 1, p))
+    return mds, tables
+
+
+def scan_local(root, max_files=14, max_tables=20):
+    mds, tables = _collect(root)
+    mds, tables = mds[:max_files], tables[:max_tables]
     cands = []
     for p in mds:
         try:
@@ -134,69 +292,101 @@ def scan_local(root, max_files=14):
         except OSError:
             continue
         cands += scan_text(text, os.path.relpath(p, root))
+    for p in tables:
+        try:
+            text = open(p, encoding="utf-8", errors="replace").read()
+        except OSError:
+            continue
+        rel = os.path.relpath(p, root)
+        cands += scan_table(text, rel) if rel.lower().endswith(TABLE_EXTS) else scan_json_ledger(text, rel)
     for c in cands:
         c["exists"] = os.path.exists(os.path.join(root, c["file"]))
-    return {"repo": os.path.basename(os.path.abspath(root)), "n_files": len(mds), "candidates": cands}
+    return {"repo": os.path.basename(os.path.abspath(root)), "n_files": len(mds),
+            "n_tables": len(tables), "candidates": cands}
 
 
-def scan_remote(repo, max_files=14):
+def scan_remote(repo, max_files=14, max_tables=20):
     import base64
     import urllib.request
 
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
 
     def api(url):
-        tok = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
         h = {"Accept": "application/vnd.github+json", "User-Agent": "claim_scan"}
-        if tok:
-            h["Authorization"] = "Bearer " + tok
-        r = urllib.request.Request(url, headers=h)
-        r.add_header("User-Agent", "claim-scan")
-        r.add_header("Accept", "application/vnd.github+json")
         if token:
-            r.add_header("Authorization", "token " + token)
-        with urllib.request.urlopen(r, timeout=30) as x:
+            h["Authorization"] = "Bearer " + token
+        r = urllib.request.Request(url, headers=h)
+        with urllib.request.urlopen(r, timeout=40) as x:
             return json.loads(x.read().decode())
 
     tree = api("https://api.github.com/repos/%s/git/trees/main?recursive=1" % repo)
-    paths = [t["path"] for t in tree.get("tree", []) if t["type"] == "blob"]
-    mds = [p for p in paths if p.lower().endswith(".md") and not any(s in p for s in SKIP_DIRS)
-           and os.path.basename(p).lower() not in SKIP_NAMES]
+    blobs = [(t["path"], t.get("size", 0)) for t in tree.get("tree", []) if t["type"] == "blob"]
+    paths = [p for p, _ in blobs]
+
+    def ok(p, exts):
+        low = os.path.basename(p).lower()
+        if any(s in p for s in SKIP_DIRS):
+            return False
+        return p.lower().endswith(exts)
+
+    mds = [p for p in paths if ok(p, (".md",)) and os.path.basename(p).lower() not in SKIP_NAMES]
+    tables = []
+    for p, size in blobs:
+        if _skip_table(p):
+            continue
+        if not ok(p, TABLE_EXTS + JSON_EXTS):
+            continue
+        if p.lower().endswith(JSON_EXTS) and size > MAX_JSON_BYTES:
+            continue
+        tables.append(p)
     mds.sort(key=lambda p: (0 if os.path.basename(p).lower().startswith("readme") else 1, p))
-    mds = mds[:max_files]
+    tables.sort(key=lambda p: (0 if any(k in p.lower() for k in ("ledger", "claims", "registry", "result")) else 1, p))
+    mds, tables = mds[:max_files], tables[:max_tables]
+
     cands = []
-    for p in mds:
+    for p in mds + tables:
         try:
             cur = api("https://api.github.com/repos/%s/contents/%s" % (repo, p))
-            text = base64.b64decode(cur["content"]).decode("utf-8")
+            text = base64.b64decode(cur["content"]).decode("utf-8", "replace")
         except Exception:
             continue
-        cands += scan_text(text, p)
+        if p.lower().endswith(TABLE_EXTS):
+            cands += scan_table(text, p)
+        elif p.lower().endswith(JSON_EXTS):
+            cands += scan_json_ledger(text, p)
+        else:
+            cands += scan_text(text, p)
     known = set(paths)
     for c in cands:
         c["exists"] = c["file"] in known
-    return {"repo": repo, "n_files": len(mds), "candidates": cands}
+    return {"repo": repo, "n_files": len(mds), "n_tables": len(tables), "candidates": cands}
 
 
 def render(res):
     cands = res["candidates"]
+    n_tables = res.get("n_tables", 0)
+    n_md = sum(1 for c in cands if c.get("src") != "table")
+    n_tb = len(cands) - n_md
     if cands:
-        rows = ["| 位置 | 建议 kind | 信号 | 摘录 |", "|---|---|---|---|"]
+        rows = ["| 位置 | 来源 | 建议 kind | 信号 | 摘录 |", "|---|---|---|---|---|"]
         for c in cands:
             ex = c["excerpt"].replace("|", "\\|")
             if len(ex) > 96:
                 ex = ex[:93] + "..."
-            loc = "%s:%d" % (c["file"], c["line"])
+            loc = "%s:%s" % (c["file"], c["pos"])
             if c.get("exists") is False:
                 loc = "\u26a0 " + loc
-            rows.append("| `%s` | %s | %s | %s |" % (loc, c["kind"], ",".join(c["signals"]), ex))
+            src = "台账" if c.get("src") == "table" else "Markdown"
+            rows.append("| `%s` | %s | %s | %s | %s |" % (loc, src, c["kind"], ",".join(c["signals"]), ex))
         table = "\n".join(rows) + "\n\n"
         status = "%d 条候选，**均未登记**。在登记之前，本仓的量化结论对外不成立。\n" % len(cands)
     else:
         table = ""
-        status = ("未命中量化表述候选。可能原因：本仓 Markdown 较少（本次扫描 __NF__ 个），"
-                  "或表述不含百分号与倍数。**这不代表本仓没有对外宣称**，只是扫描器没抓到。\n")
-    return (TMPL.replace("__NF__", str(res["n_files"])).replace("__NC__", str(len(cands)))
+        status = ("未命中量化表述候选。可能原因：本仓 Markdown 与台账都较少（本次扫描 __NF__ 个 Markdown、"
+                  "__NT__ 个台账），或表述不含百分号与倍数。**这不代表本仓没有对外宣称**，只是扫描器没抓到。\n")
+    return (TMPL.replace("__NF__", str(res["n_files"])).replace("__NT__", str(n_tables))
+            .replace("__NC__", str(len(cands))).replace("__NMD__", str(n_md))
+            .replace("__NTB__", str(n_tb))
             .replace("__TABLE__", table).replace("__STATUS__", status))
 
 
@@ -205,16 +395,19 @@ def main():
     ap.add_argument("--path", help="local repo root")
     ap.add_argument("--repos", nargs="*", default=[], help="owner/name list")
     ap.add_argument("--max-files", type=int, default=14)
+    ap.add_argument("--max-tables", type=int, default=20)
+    ap.add_argument("--no-tables", action="store_true", help="Markdown only (v0.4.x behaviour)")
     ap.add_argument("--out", help="write combined Markdown here")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
+    mt = 0 if args.no_tables else args.max_tables
     results = []
     if args.path:
-        results.append(scan_local(args.path, args.max_files))
+        results.append(scan_local(args.path, args.max_files, mt))
     for r in args.repos:
         try:
-            results.append(scan_remote(r, args.max_files))
+            results.append(scan_remote(r, args.max_files, mt))
         except Exception as e:
             sys.stderr.write("%s failed: %s\n" % (r, str(e)[:120]))
 
@@ -226,9 +419,10 @@ def main():
         print(json.dumps(results, ensure_ascii=False, indent=2))
     else:
         for res in results:
-            print("%-30s files=%2d candidates=%3d" % (res["repo"], res["n_files"], len(res["candidates"])))
+            print("%-30s md=%2d tables=%2d candidates=%3d"
+                  % (res["repo"], res["n_files"], res.get("n_tables", 0), len(res["candidates"])))
             for c in res["candidates"][:8]:
-                print("    %s:%d [%s] %s" % (c["file"], c["line"], c["kind"], c["excerpt"][:85]))
+                print("    %s:%s [%s/%s] %s" % (c["file"], c["pos"], c.get("src", "md"), c["kind"], c["excerpt"][:85]))
 
     if args.out:
         body = render(results[0]) if len(results) == 1 else "\n\n---\n\n".join(render(r) for r in results)
