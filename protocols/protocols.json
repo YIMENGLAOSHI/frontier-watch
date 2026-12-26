@@ -1,5 +1,5 @@
 {
-  "version": "0.2.0",
+  "version": "v0.3.0",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -177,11 +177,33 @@
         "ALL"
       ],
       "landing": {
-        "repo": null,
-        "path": null,
-        "implemented": false,
-        "checks": []
-      }
+        "repo": "frontier-watch",
+        "path": "tools/protocol_check.py",
+        "implemented": true,
+        "checks": [
+          "tools/protocol_check.py",
+          "docs/90-unified-ci.md",
+          "protocols/claims.example.json"
+        ],
+        "requires_claims_file": "protocols/claims.json",
+        "ci_workflow": ".github/workflows/protocols.yml",
+        "adopted_by": [
+          "surgical-robot-audit",
+          "solid-state-audit",
+          "semi-equip-audit",
+          "seam-audit",
+          "minilidar-supply-audit",
+          "medimaging-audit",
+          "materials-ria-audit",
+          "leo-constellation-audit",
+          "hopto-audit",
+          "evtol-cost-audit",
+          "eda-coverage-audit",
+          "cavegs-audit",
+          "ai-compute-audit"
+        ]
+      },
+      "implemented": true
     },
     {
       "id": "STAT-006",
@@ -205,11 +227,34 @@
         "ALL"
       ],
       "landing": {
-        "repo": null,
-        "path": null,
-        "implemented": false,
-        "checks": []
-      }
+        "repo": "frontier-watch",
+        "path": "tools/protocol_check.py",
+        "implemented": true,
+        "checks": [
+          "tools/protocol_check.py#check_stat",
+          "docs/90-unified-ci.md"
+        ],
+        "requires_claims_file": "protocols/claims.json",
+        "ci_workflow": ".github/workflows/protocols.yml",
+        "adopted_by": [
+          "surgical-robot-audit",
+          "solid-state-audit",
+          "semi-equip-audit",
+          "seam-audit",
+          "minilidar-supply-audit",
+          "medimaging-audit",
+          "materials-ria-audit",
+          "leo-constellation-audit",
+          "hopto-audit",
+          "evtol-cost-audit",
+          "eda-coverage-audit",
+          "cavegs-audit",
+          "ai-compute-audit"
+        ],
+        "shared_gate_with": "EVAL-005",
+        "note": "两道协议合并为单一 exit code 门禁，避免各仓装两套工具"
+      },
+      "implemented": true
     }
   ],
   "counter_evidence": {
@@ -237,5 +282,32 @@
     "unaccepted",
     "revoked"
   ],
-  "gap_fills": "docs/80-gap-fills.md"
+  "gap_fills": "docs/80-gap-fills.md",
+  "updated": "2026-12-26",
+  "ci": {
+    "toolkit_repo": "frontier-watch",
+    "toolkit_path": "tools/protocol_check.py",
+    "workflow_template": ".github/workflows/protocols.yml",
+    "exit_codes": {
+      "0": "pass",
+      "1": "pass_with_warnings",
+      "2": "fail"
+    },
+    "adoption_count": 13,
+    "adopted_by": [
+      "surgical-robot-audit",
+      "solid-state-audit",
+      "semi-equip-audit",
+      "seam-audit",
+      "minilidar-supply-audit",
+      "medimaging-audit",
+      "materials-ria-audit",
+      "leo-constellation-audit",
+      "hopto-audit",
+      "evtol-cost-audit",
+      "eda-coverage-audit",
+      "cavegs-audit",
+      "ai-compute-audit"
+    ]
+  }
 }
