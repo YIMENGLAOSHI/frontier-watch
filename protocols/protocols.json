@@ -1,0 +1,195 @@
+{
+  "version": "0.1.0",
+  "generated": "2026-12-26",
+  "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
+  "protocols": [
+    {
+      "id": "FA-001",
+      "name": "形式化验证接受协议",
+      "doc": "docs/10-formal-acceptance.md",
+      "required_fields": [
+        "theorem",
+        "statement_hash",
+        "artifact_commit",
+        "checker",
+        "soundness_evidence",
+        "independent_checker",
+        "fidelity",
+        "risk_class",
+        "trust_anchor",
+        "revocation",
+        "status"
+      ],
+      "hard_rules": [
+        "缺 trust_anchor → status 必须为 unaccepted",
+        "risk_class=high 且缺 independent_checker → unaccepted",
+        "任一字段变更 → status 重置 provisional，需重新签署 fidelity"
+      ],
+      "repos": [
+        "TOE-SYLVA",
+        "toe-verification",
+        "proof-kernel-m0",
+        "ai-lean-math",
+        "sylva-proven-corpus",
+        "sylva-papers",
+        "sylva-cnf-theory",
+        "sylva-sfra",
+        "sylva-ctia",
+        "sylva-vea",
+        "sylva-sva",
+        "sylva-compile-baseline",
+        "claim-proof-graph"
+      ]
+    },
+    {
+      "id": "SIM-002",
+      "name": "残差三分解",
+      "doc": "docs/20-residual-attribution.md",
+      "required_fields": [
+        "model",
+        "applicability_domain",
+        "calibration_set",
+        "residual_report",
+        "out_of_domain_behavior"
+      ],
+      "hard_rules": [
+        "只报 RMSE/R2/MAE 的报告 → 标 unsupported",
+        "越界必须 out_of_domain=true，禁止静默外推",
+        "变点报告与模型误差分开归档",
+        "校准集结构状态必须显式记录"
+      ],
+      "repos": [
+        "garden-simulator",
+        "garden-sim2real",
+        "urban-rural-cluster-sim",
+        "garden-cea",
+        "garden-forecast-null",
+        "garden-sindy-null",
+        "garden-opt-baseline",
+        "garden-nv-char"
+      ]
+    },
+    {
+      "id": "DATA-003",
+      "name": "合成数据准入",
+      "doc": "docs/30-synthetic-data-admission.md",
+      "required_fields": [
+        "purpose_gap",
+        "manifest",
+        "validation",
+        "ratio_and_scope",
+        "ablation",
+        "owner",
+        "admission"
+      ],
+      "hard_rules": [
+        "六字段任一缺失 → admission=rejected",
+        "消融增益不可重复 → 停用，禁止继续加量",
+        "无责任链 → 拒绝准入"
+      ],
+      "repos": [
+        "garden-contamination",
+        "garden-leakcheck",
+        "garden-registry",
+        "garden-pipeline",
+        "garden-opendata-test",
+        "garden-benchmark"
+      ]
+    },
+    {
+      "id": "REPRO-004",
+      "name": "复现双门",
+      "doc": "docs/40-repro-audit.md",
+      "required_fields": [
+        "numeric_match",
+        "execution_audit",
+        "artifact",
+        "reproduced",
+        "gate"
+      ],
+      "hard_rules": [
+        "reproduced = numeric_match AND execution_audit_passed",
+        "未报 Auditor 精确率/召回率 → 审计不采信",
+        "数值与论文表格逐位一致却无本次运行输出 → provenance_fail"
+      ],
+      "repos": [
+        "garden-registry",
+        "garden-pipeline",
+        "garden-meta-audit",
+        "garden-audit-live",
+        "garden-self-audit",
+        "garden-evidence-chain"
+      ]
+    },
+    {
+      "id": "EVAL-005",
+      "name": "Agent 评估",
+      "doc": "docs/50-agent-eval.md",
+      "required_fields": [
+        "agent",
+        "harness",
+        "suite",
+        "metrics",
+        "judge",
+        "comparison",
+        "status"
+      ],
+      "hard_rules": [
+        "必须同时给 pass@k 与 pass^k",
+        "必须给 95% CI",
+        "版本比较必须配对且重复多次",
+        "只报单次均值 → unsupported"
+      ],
+      "repos": [
+        "ALL"
+      ]
+    },
+    {
+      "id": "STAT-006",
+      "name": "统计完整性",
+      "doc": "docs/60-stat-integrity.md",
+      "required_fields": [
+        "multiplicity",
+        "power",
+        "heterogeneity",
+        "calibration",
+        "leak_status"
+      ],
+      "hard_rules": [
+        "多指标对比必须报校正方法",
+        "阴性结果必须给 MDE",
+        "I2>75% 时禁用普通漏斗图",
+        "ECE 必须附分箱数与样本量",
+        "数据泄漏四问未答 → leak_status=unknown"
+      ],
+      "repos": [
+        "ALL"
+      ]
+    }
+  ],
+  "counter_evidence": {
+    "doc": "docs/70-counter-evidence.md",
+    "entries": [
+      "CE-01",
+      "CE-02",
+      "CE-03",
+      "CE-04",
+      "CE-05",
+      "CE-06"
+    ],
+    "repos": [
+      "garden-matfalsify",
+      "garden-medfalsify",
+      "garden-claimcheck",
+      "garden-xai-falsify",
+      "garden-baserate",
+      "frontier-breakthrough"
+    ]
+  },
+  "statuses": [
+    "accepted",
+    "provisional",
+    "unaccepted",
+    "revoked"
+  ]
+}
