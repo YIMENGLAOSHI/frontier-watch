@@ -1,5 +1,52 @@
 # CHANGELOG
 
+## 2026-12-26 — v0.4.1
+
+把"接入"推进到"受约束"：13 个审计仓的 `claims.json` 原本全是空的，而空声明下门禁必然通过。这一步补的是那个缺口。
+
+### 新增
+
+| 文件 | 作用 |
+|---|---|
+| `tools/claim_scan.py` | 扫 Markdown 中带数字的表述，输出位置清单。支持本地目录与远端仓库，不判真伪、不写 claims.json |
+| `docs/92-claims-registration.md` | 登记推进说明、首次全量扫描结果、扫描器边界 |
+
+### 首次全量扫描
+
+13 仓、77 条候选，每仓生成 `protocols/claims-todo.md`：
+
+| 仓库 | 候选 | 仓库 | 候选 |
+|---|---|---|---|
+| `materials-ria-audit` | 18 | `cavegs-audit` | 5 |
+| `medimaging-audit` | 16 | `seam-audit` | 3 |
+| `semi-equip-audit` | 7 | `evtol-cost-audit` | 3 |
+| `ai-compute-audit` | 7 | `hopto-audit` | 1 |
+| `surgical-robot-audit` | 6 | `eda-coverage-audit` | 1 |
+| `minilidar-supply-audit` | 5 | `solid-state-audit` | 0 |
+| `leo-constellation-audit` | 5 | | |
+
+### 扫描暴露的实情
+
+候选不能自动定 kind，因为三类东西混在一起：
+
+- **结果断言**（`medimaging-audit`：Z_eff 误差阈值 5%、实测 0.64% PASS）→ 标准 claim，要 `evidence`/`n`/CI
+- **判据而非结果**（`surgical-robot-audit`：手术时间差 ≥20% 才算定量揭示）→ 是阈值，应标 `general`；误判成 `stat_test` 会逼它交 `n_per_group`，对阈值毫无意义
+- **口径裁决**（`leo-constellation-audit`：「4 万+」+5.3% 可引用，「5.3 万」+39.5% 不得引用）→ 最该登记，它决定哪个数字能对外用
+
+`solid-state-audit` 命中 0 条，但它只有 3 个 Markdown。**0 候选不等于 0 宣称。**
+
+### 实测
+
+- 本地模式对自己仓库跑：14 个文件、32 条候选，退出 0
+- 远端模式对 13 仓跑：全部成功，逐仓生成清单并推送
+
+### 已知边界
+
+漏：中文数字（"三倍"）、区间（"60 到 80"）、跨行数值。
+误：预注册阈值表、预算金额表、审计判据。
+
+---
+
 ## 2026-12-26 — v0.4.0
 
 v0.3.0 查字段有没有，v0.4.0 查字段之间**是否自相矛盾**。核心判断：一个存在但与自己矛盾的声明，比一个缺失的声明更能说明问题。
