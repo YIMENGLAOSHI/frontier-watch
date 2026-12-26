@@ -1,30 +1,30 @@
 #!/usr/bin/env python3
 """Unified protocol gate: EVAL-005 (agent evaluation) + STAT-006 (statistical integrity).
 
-Reads a declarative claims file, validates each claim against its protocol,
-and optionally lints docs for unsupported assertions.
+Reads a declarative claims file, validates each claim, and lints docs for unsupported
+assertions. v0.4.0 adds four checks that were previously only prose:
 
-    python tools/protocol_check.py --claims protocols/claims.json [--docs .] [--json]
+  1. CI-vs-n consistency  - a CI implausibly tight for the declared n is fabricated or mis-computed
+  2. judge correction     - LLM judges have sensitivity/specificity; uncorrected rates are biased
+  3. harness pinning      - cross-version/cross-harness comparison needs version + task-set hash
+  4. preregistration time - a prereg file committed after the evidence is HARKing, checkable via git
+
+    python tools/protocol_check.py --claims protocols/claims.json [--docs .] [--repo .] [--json]
 
 Exit codes: 0 all supported, 1 warnings only, 2 any unsupported claim, 3 usage error.
-
-Rationale
----------
-Both protocols share one idea: a number without its measurement conditions is not evidence.
-pass@k without pass^k hides reliability loss; a p-value without multiplicity correction hides
-selection; a claim without leakage status hides contamination. This gate refuses to let a
-claim be "supported" unless its conditions are declared.
 """
 import argparse
 import json
 import math
 import os
 import re
+import subprocess
 import sys
 
 AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k", "ci95", "paired", "repeats"]
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
-BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑"]
+BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
+Z = 1.959963985
 
 
 def cp_lower(n, alpha=0.05):
@@ -34,48 +34,166 @@ def cp_lower(n, alpha=0.05):
     return alpha ** (1.0 / n)
 
 
-def check_agent(c):
-    blockers, warns = [], []
+def ci_from_n(p, n):
+    """Half-width of the 95% binomial CI, in percentage points."""
+    if not n or p is None:
+        return None
+    se = math.sqrt(max(p * (1.0 - p), 0.0) / n)
+    return Z * se * 100.0
+
+
+def rogan_gladen(p_obs, sens, spec):
+    """Correct an observed rate for imperfect judge sensitivity/specificity."""
+    denom = sens + spec - 1.0
+    if denom <= 0:
+        return None
+    return (p_obs + spec - 1.0) / denom
+
+
+def git_first_commit(root, path):
+    """Timestamp of the earliest commit that added `path`, or None."""
+    p = os.path.join(root, path)
+    if not os.path.exists(p):
+        return None
+    try:
+        out = subprocess.run(["git", "-C", root, "log", "--diff-filter=A", "--format=%at",
+                              "--", path], capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    vals = [l.strip() for l in out.stdout.decode("utf-8", "replace").split() if l.strip().isdigit()]
+    return min(int(v) for v in vals) if vals else None
+
+
+def check_prereg(c, root, blockers, warns, notes):
+    pre = c.get("prereg")
+    if not pre:
+        return
+    path = pre.get("path") if isinstance(pre, dict) else pre
+    if not path:
+        blockers.append("prereg declared without path")
+        return
+    t_pre = git_first_commit(root, path)
+    t_ev = git_first_commit(root, c.get("evidence"))
+    if t_pre is None:
+        warns.append("prereg file not found in git history: %s" % path)
+        return
+    if t_ev is None:
+        warns.append("evidence file not found in git history: %s" % c.get("evidence"))
+        return
+    if t_pre > t_ev:
+        blockers.append("preregistration committed AFTER evidence (%s vs %s): post-hoc hypothesis"
+                        % (path, c.get("evidence")))
+    else:
+        notes.append("prereg precedes evidence by %d days ok" % int((t_ev - t_pre) / 86400))
+
+
+def check_agent(c, root):
+    blockers, warns, notes = [], [], []
     missing = [k for k in AGENT_REQUIRED if k not in c]
     if missing:
-        return ["missing: " + ", ".join(missing)], warns
+        return ["missing: " + ", ".join(missing)], warns, notes
 
-    if not c.get("evidence") or not isinstance(c.get("evidence"), str):
+    if not isinstance(c.get("evidence"), str) or not c["evidence"]:
         blockers.append("evidence path must be a non-empty string")
 
-    pak, ppk = c.get("pass_at_k"), c.get("pass_pow_k")
+    pak, ppk, n = c.get("pass_at_k"), c.get("pass_pow_k"), c.get("n")
     if isinstance(pak, (int, float)) and isinstance(ppk, (int, float)):
         if ppk > pak + 1e-9:
             blockers.append("pass_pow_k (%.4f) > pass_at_k (%.4f): impossible by definition" % (ppk, pak))
-        gap = pak - ppk
-        if gap > 0.5:
-            warns.append("gap pass@k - pass^k = %.2f: reliability collapse, report both" % gap)
-        if ppk >= 0.999:
-            n = c.get("n") or 0
-            lb = cp_lower(int(n)) if n else 0.0
-            if lb < 0.9:
-                warns.append("pass_pow_k reported as 1.0 with n=%s: 95%% lower bound is only %.3f" % (n, lb))
+        if pak - ppk > 0.5:
+            warns.append("gap pass@k - pass^k = %.2f: reliability collapse, report both" % (pak - ppk))
     else:
         blockers.append("pass_at_k / pass_pow_k must be numeric")
+        return blockers, warns, notes
 
     ci = c.get("ci95")
+    repeats = c.get("repeats") or 1
     if not isinstance(ci, (int, float)) or ci <= 0:
         blockers.append("ci95 must be a positive number (percentage points)")
-    elif ci < 1:
-        warns.append("ci95=%.2f looks too tight; check whether repeats reduce variance correctly" % ci)
+    else:
+        base = ci_from_n(ppk, n)
+        if base:
+            floor = base / math.sqrt(max(repeats, 1))
+            if ci < 0.4 * floor:
+                blockers.append("ci95=%.2f is implausible for n=%s, p=%.3f (binomial CI is %.2f, "
+                                "r=%s floor %.2f): recompute or you are understating uncertainty"
+                                % (ci, n, ppk, base, repeats, floor))
+            elif ci < 0.7 * floor:
+                warns.append("ci95=%.2f tighter than the r=%s floor %.2f, verify the variance formula"
+                             % (ci, repeats, floor))
+            elif ci > 2.5 * base:
+                warns.append("ci95=%.2f much wider than binomial CI %.2f: sample too small for the claim"
+                             % (ci, base))
+            else:
+                notes.append("ci95 consistent with n=%s r=%s (binomial %.2f)" % (n, repeats, base))
+
+    if ppk >= 0.999 and isinstance(n, int) and cp_lower(n) < 0.9:
+        warns.append("pass_pow_k reported as 1.0 with n=%d: 95%% lower bound is only %.3f" % (n, cp_lower(n)))
 
     if c.get("paired") is not True:
         warns.append("paired=false: version comparison not on the same task set")
-    if (c.get("repeats") or 0) < 2:
+    if repeats < 2:
         warns.append("repeats<2: single run cannot separate signal from noise")
-    return blockers, warns
+
+    stat = c.get("reported_stat")
+    if stat in ("max", "best", "best_of"):
+        blockers.append("reported_stat=%s is selection bias over %s runs; report mean and sd" % (stat, repeats))
+    elif stat in ("mean", "median"):
+        notes.append("reported_stat=%s ok" % stat)
+
+    cov, sel = c.get("coverage_at_k"), c.get("selected_accuracy")
+    if isinstance(cov, (int, float)) and isinstance(sel, (int, float)):
+        if cov - sel > 0.3:
+            warns.append("coverage %.2f vs selected %.2f: gap %.2f - sampling capacity is not harness quality"
+                         % (cov, sel, cov - sel))
+        notes.append("coverage/selected split declared")
+
+    judge = c.get("judge") or {}
+    if judge:
+        jtype = (judge.get("type") or "").lower()
+        if jtype in ("llm", "model", "judge"):
+            sens, spec = judge.get("sensitivity"), judge.get("specificity")
+            if sens is None or spec is None:
+                blockers.append("llm judge without sensitivity/specificity: observed rate is biased, "
+                                "cannot be used as accuracy")
+            elif not judge.get("labeled_n"):
+                blockers.append("judge sensitivity/specificity given without labeled_n: unverifiable")
+            else:
+                corr = rogan_gladen(pak, sens, spec)
+                if corr is None:
+                    blockers.append("judge uninformative (sensitivity + specificity <= 1)")
+                else:
+                    notes.append("judge-corrected pass@k = %.3f (observed %.3f, sen %.2f spe %.2f, n_label %s)"
+                                 % (corr, pak, sens, spec, judge.get("labeled_n")))
+                    if abs(corr - pak) > 0.05:
+                        warns.append("observed %.3f vs judge-corrected %.3f: report the corrected value"
+                                     % (pak, corr))
+
+    comp = c.get("comparison") or {}
+    if (comp.get("type") or "") in ("cross_version", "cross_harness", "leaderboard"):
+        h = c.get("harness") or {}
+        if not h.get("version") or not h.get("task_set_hash"):
+            blockers.append("comparison.type=%s without harness.version and task_set_hash: "
+                            "scores across harness versions are not comparable" % comp.get("type"))
+        else:
+            notes.append("harness pinned %s/%s" % (h.get("version"), h.get("task_set_hash")[:8]))
+
+    budget = c.get("budget") or {}
+    if budget:
+        if not budget.get("price_date"):
+            warns.append("budget declared without price_date: cost not reproducible")
+        if not budget.get("time_budget_min"):
+            warns.append("budget declared without time_budget_min")
+
+    check_prereg(c, root, blockers, warns, notes)
+    return blockers, warns, notes
 
 
-def check_stat(c):
-    blockers, warns = [], []
+def check_stat(c, root):
+    blockers, warns, notes = [], [], []
     missing = [k for k in STAT_REQUIRED if k not in c]
     if missing:
-        return ["missing: " + ", ".join(missing)], warns
+        return ["missing: " + ", ".join(missing)], warns, notes
 
     mult = c.get("multiplicity") or {}
     method = (mult.get("method") or "none").lower()
@@ -90,7 +208,10 @@ def check_stat(c):
         blockers.append("power.n_per_group missing")
     if c.get("conclusion") == "null":
         if not power.get("mde"):
-            blockers.append("null conclusion requires power.mde (otherwise cannot assert no difference")
+            blockers.append("null conclusion requires power.mde")
+        if not c.get("equivalence_margin"):
+            warns.append("null conclusion without equivalence_margin: absence of evidence is not "
+                         "evidence of absence unless a TOST margin is declared")
 
     het = c.get("heterogeneity") or {}
     if c.get("merged") is True:
@@ -102,9 +223,9 @@ def check_stat(c):
 
     cal = c.get("calibration") or {}
     if cal:
-        for k in ("ece", "bins", "n_samples"):
-            if cal.get(k) is None:
-                warns.append("calibration missing %s: ECE not comparable" % k)
+        for key in ("ece", "bins", "n_samples"):
+            if cal.get(key) is None:
+                warns.append("calibration missing %s: ECE not comparable" % key)
 
     leak = c.get("leak_status")
     if leak not in ("answered", "unknown"):
@@ -112,7 +233,17 @@ def check_stat(c):
     elif leak == "unknown":
         blockers.append("leak_status=unknown: result cannot be used as a performance claim")
 
-    return blockers, warns
+    stat = c.get("reported_stat")
+    if stat in ("max", "best", "best_of"):
+        blockers.append("reported_stat=%s: best-of-n on a test statistic is selection bias" % stat)
+
+    seq = c.get("sequential") or {}
+    if seq.get("peeking") is True and not seq.get("alpha_spending"):
+        blockers.append("peeking (looked mid-experiment and stopped at significance) without "
+                        "alpha_spending: nominal p is invalid, must declare a spending function")
+
+    check_prereg(c, root, blockers, warns, notes)
+    return blockers, warns, notes
 
 
 def lint_docs(root):
@@ -126,13 +257,18 @@ def lint_docs(root):
                 continue
             p = os.path.join(dp, n)
             try:
-                lines = open(p, encoding="utf-8", errors="replace").read().splitlines()
+                text = open(p, encoding="utf-8", errors="replace").read()
             except OSError:
                 continue
-            for i, line in enumerate(lines, 1):
+            lines = text.splitlines()
+            for i, line in enumerate(lines):
+                # 跨行兜底：本行与下一行拼接后再匹配，命中则提示需人工确认
+                window = line + (lines[i + 1] if i + 1 < len(lines) else "")
                 for b in BANNED:
                     if b in line and "http" not in line:
-                        hits.append((os.path.relpath(p, root), i, b))
+                        hits.append((os.path.relpath(p, root), i + 1, b, "line"))
+                    elif b not in line and b in window and "http" not in window:
+                        hits.append((os.path.relpath(p, root), i + 1, b, "cross-line"))
     return hits
 
 
@@ -140,6 +276,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--claims", default="protocols/claims.json")
     ap.add_argument("--docs", default=None)
+    ap.add_argument("--repo", default=".", help="git root used for preregistration time checks")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
 
@@ -152,30 +289,36 @@ def main():
             sys.stderr.write("claims file is not valid JSON: %s\n" % e)
             return 3
 
+    n_stat_claims = sum(1 for c in claims if c.get("kind") == "stat_test")
     results = []
     worst = 0
     for c in claims:
         kind = c.get("kind")
         if kind == "agent_eval":
-            blockers, warns = check_agent(c)
+            blockers, warns, notes = check_agent(c, args.repo)
         elif kind == "stat_test":
-            blockers, warns = check_stat(c)
+            blockers, warns, notes = check_stat(c, args.repo)
+            declared = ((c.get("multiplicity") or {}).get("n_tests") or 0)
+            if n_stat_claims > 1 and declared < n_stat_claims:
+                warns.append("declares n_tests=%s but this file has %d stat_test claims: "
+                             "possible unreported tests (file-drawer)" % (declared, n_stat_claims))
         elif kind == "general":
-            blockers, warns = [], ["kind=general: no protocol applies, claim is descriptive only"]
+            blockers, warns, notes = [], ["kind=general: no protocol applies, claim is descriptive only"], []
         else:
-            blockers, warns = ["unknown kind: %s" % kind], []
+            blockers, warns, notes = ["unknown kind: %s" % kind], [], []
 
         status = "unsupported" if blockers else ("supported_with_warnings" if warns else "supported")
         worst = max(worst, 2 if blockers else (1 if warns else 0))
         results.append({"id": c.get("id"), "kind": kind, "status": status,
-                        "blockers": blockers, "warnings": warns})
+                        "blockers": blockers, "warnings": warns, "notes": notes})
 
     lint = lint_docs(args.docs)
     if lint:
         worst = max(worst, 1)
 
-    out = {"protocols": ["EVAL-005", "STAT-006"], "n_claims": len(claims),
-           "results": results, "doc_lint": [{"file": f, "line": l, "phrase": p} for f, l, p in lint],
+    out = {"protocols": ["EVAL-005", "STAT-006"], "version": "v0.4.0", "n_claims": len(claims),
+           "results": results,
+           "doc_lint": [{"file": f, "line": l, "phrase": p, "kind": k} for f, l, p, k in lint],
            "verdict": {0: "pass", 1: "pass_with_warnings", 2: "fail"}[worst]}
 
     if args.json:
@@ -187,10 +330,12 @@ def main():
                 print("    blocker: " + b)
             for w in r["warnings"]:
                 print("    warning: " + w)
+            for nt in r["notes"]:
+                print("    note:    " + nt)
         if lint:
             print("\ndoc lint (%d):" % len(lint))
-            for f, l, p in lint:
-                print("    %s:%d  banned phrase '%s' without source" % (f, l, p))
+            for f, l, p, k in lint:
+                print("    %s:%d  '%s' without source (%s)" % (f, l, p, k))
         print("\nverdict: " + out["verdict"])
     return worst
 
