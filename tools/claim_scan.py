@@ -31,6 +31,14 @@ entries shaped like {"value": 0.986, "unit": "proportion"} were invisible - they
 sign. The more disciplined the ledger, the lower the recall, which is exactly backwards. Now an
 entry with a numeric value key plus a unit key is a candidate regardless of punctuation. Pass
 --no-schema to get the v0.6.0 behaviour back.
+
+Silent reads (v0.8.0): remote file reads failed quietly before, via bare `continue`. A file that
+could not be fetched looked identical to a file with nothing in it, so a scan could lose
+candidates and still print a clean table. Failures are now retried twice, then reported: the
+result carries "failures", the todo template prints a warning banner, and the CLI line shows
+READ_FAILED=n. Turning that on immediately exposed the next bug: paths were never URL-quoted, so
+every non-ASCII filename (docs/审计方法.md and friends) had never been scanned at all. Across the
+13 audit repos that was 29 missing candidates out of 101. Percent-encode before you request.
 """
 import argparse
 import csv
@@ -381,6 +389,7 @@ def scan_local(root, max_files=14, max_tables=20):
 
 def scan_remote(repo, max_files=14, max_tables=20):
     import base64
+    import urllib.parse
     import urllib.request
 
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
@@ -418,11 +427,23 @@ def scan_remote(repo, max_files=14, max_tables=20):
     mds, tables = mds[:max_files], tables[:max_tables]
 
     cands = []
+    failures = []
     for p in mds + tables:
-        try:
-            cur = api("https://api.github.com/repos/%s/contents/%s" % (repo, p))
-            text = base64.b64decode(cur["content"]).decode("utf-8", "replace")
-        except Exception:
+        text = None
+        for attempt in range(3):
+            try:
+                cur = api("https://api.github.com/repos/%s/contents/%s"
+                         % (repo, urllib.parse.quote(p)))
+                text = base64.b64decode(cur["content"]).decode("utf-8", "replace")
+                break
+            except Exception:
+                if attempt < 2:
+                    import time as _t
+                    _t.sleep(1.5)
+        if text is None:
+            # Silence here is how a scan loses candidates and still looks clean:
+            # one unreachable file reads exactly like a file with nothing in it.
+            failures.append(p)
             continue
         if p.lower().endswith(TABLE_EXTS):
             cands += scan_table(text, p)
@@ -433,11 +454,13 @@ def scan_remote(repo, max_files=14, max_tables=20):
     known = set(paths)
     for c in cands:
         c["exists"] = c["file"] in known
-    return {"repo": repo, "n_files": len(mds), "n_tables": len(tables), "candidates": cands}
+    return {"repo": repo, "n_files": len(mds), "n_tables": len(tables),
+            "candidates": cands, "failures": failures}
 
 
 def render(res):
     cands = res["candidates"]
+    failures = res.get("failures") or []
     n_tables = res.get("n_tables", 0)
     n_md = sum(1 for c in cands if c.get("src") != "table")
     n_tb = len(cands) - n_md
@@ -458,10 +481,15 @@ def render(res):
         table = ""
         status = ("未命中量化表述候选。可能原因：本仓 Markdown 与台账都较少（本次扫描 __NF__ 个 Markdown、"
                   "__NT__ 个台账），或表述不含百分号与倍数。**这不代表本仓没有对外宣称**，只是扫描器没抓到。\n")
+    if failures:
+        warn = ("\n> **本次有 %d 个文件读取失败，候选数不完整。** 失败文件不等于无候选，"
+                "重跑后再下结论。\n>\n> " % len(failures)) + "、".join("`%s`" % f for f in failures[:10]) + "\n"
+    else:
+        warn = ""
     return (TMPL.replace("__NF__", str(res["n_files"])).replace("__NT__", str(n_tables))
-            .replace("__NC__", str(len(cands))).replace("__NMD__", str(n_md))
+             .replace("__NC__", str(len(cands))).replace("__NMD__", str(n_md))
             .replace("__NTB__", str(n_tb))
-            .replace("__TABLE__", table).replace("__STATUS__", status))
+            .replace("__TABLE__", table).replace("__STATUS__", warn + status))
 
 
 def main():
@@ -497,8 +525,9 @@ def main():
         print(json.dumps(results, ensure_ascii=False, indent=2))
     else:
         for res in results:
-            print("%-30s md=%2d tables=%2d candidates=%3d"
-                  % (res["repo"], res["n_files"], res.get("n_tables", 0), len(res["candidates"])))
+            print("%-30s md=%2d tables=%2d candidates=%3d%s"
+                  % (res["repo"], res["n_files"], res.get("n_tables", 0), len(res["candidates"]),
+                     "" if not res.get("failures") else "  READ_FAILED=%d" % len(res["failures"])))
             for c in res["candidates"][:8]:
                 print("    %s:%s [%s/%s] %s" % (c["file"], c["pos"], c.get("src", "md"), c["kind"], c["excerpt"][:85]))
 
