@@ -1,5 +1,30 @@
 # CHANGELOG
 
+## 2026-12-28 — v0.8.2
+
+容差公式此前没有任何断言。它决定每条复现 claim 判 compatible 还是 incompatible，
+判错不报错——只把判决翻个面，而翻面的判决读起来和真不符一模一样。
+
+### 改了什么
+
+- `repro_bounds.py` 新增 `--self-test`，38 条断言：t 分位对齐标准双侧 95% 表值
+  （df 1/2/3/5/10/20/30）、df≤0 返回 NaN、表外 Cornish-Fisher 近似误差 <0.1%
+  （df 40/60/100/120，实测最大 0.028%）、`bounds()` 已知算例
+  （`[1,2,3,4,5]` → mean 3、sd √2.5、t 2.776、tol 4.808173、binding `t*sd`）、
+  零方差走 1% floor、floor 可调并能压倒统计项、区间对称、尺度不变、负均值取绝对值。
+- `--new` 由 argparse 必填改为手动校验：缺参时明确提示并返回 3，`--self-test` 才能单独运行。
+
+### 1% floor 的理由现在有断言了
+
+reference 三次复跑完全一致（sd=0）时统计项为 0，容差若也是 0，任何诚实复跑都会被判不符。
+floor 把它兜在 `1% × |mean|`。这条理由此前只写在注释里，现在是断言「零方差容差不为 0」。
+
+### CI
+
+新增 `.github/workflows/selftest.yml`：每次 push 跑 `claim_scan`、`repro_bounds`、`passk_interval`
+三个自检，全部离线、不读 token。本仓此前没有任何 workflow——工具对不对，只靠人读代码。
+三个自检本地均 rc=0（34 / 38 / 34 条断言）。
+
 ## 2026-12-28 — v0.8.1
 
 自检上线当天就抓出一个漏项：JSON 台账里形如 `{"text": "..."}` 的条目被整条丢弃。
