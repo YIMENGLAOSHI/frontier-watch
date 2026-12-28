@@ -1,5 +1,47 @@
 # CHANGELOG
 
+## 2026-12-28 — 协议索引 v0.5.1
+
+> 本节记的是**协议索引版本**（`protocols/protocols.json` 的 `version`），
+> 与工具版本（`ci.version` / `tools/*.py` 的 `VERSION`，当前 v0.4.2 / v0.8.2）是两套号。
+> 此前把两者混记为「protocols.json v0.4.2」，是错的。
+
+DATA-003 的 `deferred` 挂了两项（`dp_epsilon`、`sample_level_privacy`），理由是
+「需先核对 admission_check.py 既有 22 项检查，避免重复字段」。核对完了，结论和理由都不一样。
+
+### 核对结果：22 项是错的，实际 25 个字段
+
+`garden-contamination/tools/admission_check.py` 的 `REQUIRED` 实为 **25 个字段**
+（`purpose_gap`+`gap_type` 2、`manifest_*` 5、`validation_*` 6、`ratio_*` 4、`ablation_*` 3、`owner_*` 5）。
+且全文件没有任何 DP 参数，`validation_privacy` 只做 `is_blank()` 非空判定。
+
+所以两个 deferred 字段**不是重复字段，是缺失判定**，已落地，`deferred` 清空。
+
+### 真正该修的漏洞：隐私验证填 `unknown` 能通过
+
+`PLACEHOLDER` 集合不含 `unknown`，于是 `validation_privacy: unknown` 非空即通过。
+「没验证」被判成「验证过了」，与本仓「空声明必须写理由」的纪律直接冲突。
+
+`admission_check.py` v0.5.0 新增 `eval_privacy()` 四条 blocker：否定/未知表述、
+`sample_level_privacy` 枚举缺失、样本级承诺无量化攻击指标、声称 DP 但 `dp_epsilon` 缺失/非数值/≤0。
+配套 `--no-privacy-v2` 可回退四项判定。对隐私有意不向后兼容，理由同 FA-001 v2 的 `coverage` 升必填。
+
+### 自检 45 条，抓到一次真实误判
+
+DP 关键词用 `eps\b` 匹配时，`steps=100` 被判成差分隐私声明，进而要求 `dp_epsilon`。
+改 `\beps\b` 修复，并把 `steps=100`、`next step.` 两个反例固化为断言。
+误判方向是「多要字段」，比「少要字段」安全，但仍是错判，必须修。
+
+### 顺带对账出的索引漂移
+
+- **SIM-002**：`known_gap` 仍写「缺候选模型类比较（边际似然）」、`deferred: ["decision_threshold"]`，
+  但两项已于 2026-12-26 实装（`engine/model_class_compare.py`、`engine/sim_selftest.py` 的 `sim002_` 段）。索引滞后，已修正。
+- **`implemented` 字段位置不统一**：六个协议里只有 EVAL-005、STAT-006 把 `implemented` 放在顶层，
+  其余四个只在 `landing` 里。机器读 `protocol["implemented"]` 会漏掉 4/6。已统一为两层都有。
+- `ci.toolkit_paths` 补 `tools/passk_interval.py`（`selftest.yml` 已在跑它，索引漏记）。
+
+详见 `docs/99-data003-privacy-fields.md`。
+
 ## 2026-12-28 — v0.8.2
 
 容差公式此前没有任何断言。它决定每条复现 claim 判 compatible 还是 incompatible，
