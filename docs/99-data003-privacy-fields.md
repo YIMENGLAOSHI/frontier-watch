@@ -102,3 +102,32 @@ validation_privacy: 无           → 非空 → 通过（v0.4.x）
 - 隐私定量指标仍不唯一（成员推断 AUC / 最近真实样本距离 / 攻击成功率不可互换），本协议只强制"给量化指标"，不指定唯一指标。
 - 五类验证的样本量阈值未定：无真实已填准入表可标定，不虚构数值。
 - `dp_epsilon` 与 `validation_privacy` 的联动靠关键词匹配，存在新表述漏识别的可能。漏识别方向的代价是少要一个字段，已在协议 §8 记录。
+
+## 9 CI 接入
+
+`garden-contamination/.github/workflows/ci.yml` 原本只有 `contamination selftest`（`tools/selftest.py`）、`compileall`、结构与 ledger 校验，**没有任何步骤跑 `admission_check.py`**。协议落点工具本身不受 CI 约束，等于判定逻辑出错只能靠人读代码发现——这正是 `frontier-watch` 三个工具此前的处境。
+
+已加入一步：
+
+```yaml
+      - name: admission checker selftest (DATA-003)
+        run: python tools/admission_check.py --self-test
+```
+
+实测：提交 `5c36819` 的 `ci #50` **completed successfully**（21s）。该 workflow 无 `continue-on-error`，job 成功即该 step 未失败。自检离线、不读 token、不依赖网络。
+
+## 10 本轮推送清单
+
+| 仓库 | 文件 | 结果 |
+|---|---|---|
+| `garden-contamination` | `tools/admission_check.py` | v0.5.0，已回读校验一致 |
+| `garden-contamination` | `templates/合成数据准入表.md` | 已回读校验一致 |
+| `garden-contamination` | `protocols/synthetic_admission.md` | 已回读校验一致 |
+| `garden-contamination` | `.github/workflows/ci.yml` | 已接入自检，CI #50 通过 |
+| `frontier-watch` | `protocols/protocols.json` | v0.5.1，已回读校验一致 |
+| `frontier-watch` | `docs/99-data003-privacy-fields.md` | 已回读校验一致 |
+| `frontier-watch` | `CHANGELOG.md` | 已回读校验一致 |
+
+回读方法：`raw.githubusercontent.com` 取回原文与本地逐字节比对 sha256。`protocols.json` 首次比对出现 391 字节差，定位为 CRLF/LF 差异（391 行），内容逐行 `diff` 为 0，语义一致。
+
+推送过程中一次 `409`（sha 快照过期，同仓连续提交导致），重取 sha 后成功；`api.github.com` 多次超时，`raw.githubusercontent.com` 稳定，故读取走 raw、写入走 API 分通道。
