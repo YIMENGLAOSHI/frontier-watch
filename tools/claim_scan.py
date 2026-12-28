@@ -26,6 +26,11 @@ What it misses: Chinese numerals ("三倍", "一半"), ranges ("60 to 80"), numb
 numbers packed purely in a numeric column with no percent sign (e.g. energy_density_wh_kg=400).
 What it over-reports: preregistered thresholds, budget tables, audit criteria - all of which are
 inputs rather than results, and should be registered as kind="general" or left out entirely.
+Typed ledgers (v0.7.0): tables were scanned by string cues only, so registry/claims/*.claim.json
+entries shaped like {"value": 0.986, "unit": "proportion"} were invisible - they carry no percent
+sign. The more disciplined the ledger, the lower the recall, which is exactly backwards. Now an
+entry with a numeric value key plus a unit key is a candidate regardless of punctuation. Pass
+--no-schema to get the v0.6.0 behaviour back.
 """
 import argparse
 import csv
@@ -34,6 +39,7 @@ import json
 import os
 import re
 import sys
+
 
 SKIP_DIRS = (".git", ".github", "node_modules", "__pycache__", "venv", ".venv", ".lake")
 # Markdown we never scan: the protocol text itself, the generated todo list, changelogs.
@@ -55,6 +61,16 @@ JSON_LEDGER_KEYS = ("claims", "claim", "statements", "statement", "conclusions",
                     "results", "result", "findings", "finding", "entries", "items", "rows",
                     "records", "checks", "assertions")
 # Columns that carry the human sentence of the claim, preferred for the excerpt.
+# v0.7.0: structural recognition of typed ledger entries.
+# A ledger that stores {"value": 0.986, "unit": "proportion"} carries exactly the same
+# claim as "98.6%" written in prose; only the second one is visible to regex.
+VALUE_KEYS = ("value", "values", "estimate", "point_estimate", "statistic", "observed",
+              "measured", "result", "p_value", "pvalue", "rate", "ratio", "score",
+              "mean", "median", "proportion")
+UNIT_KEYS = ("unit", "units", "dimension", "quantity", "scale", "metric", "measure")
+USE_SCHEMA = True  # --no-schema turns the v0.7.0 structural path off
+PROPORTION_UNITS = ("proportion", "ratio", "fraction", "rate", "percent", "pct",
+                    "share", "fraction_of_total")
 MAIN_COL_KEYS = ("claim_text", "claimtext", "claim", "statement", "text", "conclusion",
                  "finding", "描述", "宣称", "结论", "表述")
 
@@ -207,33 +223,91 @@ def scan_table(text, rel):
     return out
 
 
+def _is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _schema_signal(flat):
+    """A typed ledger entry is a candidate even when no string signal fires.
+
+    v0.6.0 judged everything by string cues ("%", "\u500d", "mult"). That misses the most
+    disciplined ledgers on purpose: registry/claims/*.claim.json stores
+    {"value": 0.986, "unit": "proportion"}, which contains no percent sign at all.
+    The cleaner a repo's ledger, the more invisible it became. This closes that gap by
+    recognising the (value, unit) pair structurally instead of lexically.
+    """
+    if not USE_SCHEMA:
+        return None
+    vkey = None
+    for k in flat:
+        if k.lower() in VALUE_KEYS and _is_num(flat[k]):
+            vkey = k
+            break
+    if vkey is None:
+        return None
+    ukey = None
+    unit = None
+    for k in flat:
+        if k.lower() in UNIT_KEYS:
+            v = flat[k]
+            if isinstance(v, str) and v.strip():
+                ukey, unit = k, v.strip()
+                break
+    if ukey is None:
+        return None
+    low = unit.lower()
+    if low in PROPORTION_UNITS or "%" in low or "pct" in low or "percent" in low:
+        kind = "stat_test"
+    else:
+        kind = "general"
+    return kind, ["schema:%s+%s" % (vkey, ukey), "unit=%s" % unit]
+
+
 def scan_json_ledger(text, rel):
-    """Scan a JSON ledger. Only list-of-objects structures count; arbitrary blobs are ignored."""
+    """Scan a JSON ledger. Only list-of-objects structures count; arbitrary blobs are ignored.
+
+    Two ways in, either is enough:
+      1. string cues via classify()  -- v0.6.0 behaviour, needs >= 3 flat fields;
+      2. a structural (value, unit) pair -- v0.7.0, needs >= 2 flat fields.
+    """
     try:
         doc = json.loads(text)
     except Exception:
         return []
     out = []
 
+    def emit(flat, pos, kind, sig):
+        joined = " | ".join("%s=%s" % (k, v) for k, v in flat.items())
+        pairs = [(k, str(v)) for k, v in flat.items()]
+        main = _main_cell(pairs)
+        out.append({"file": rel, "pos": pos, "src": "table", "kind": kind,
+                    "signals": sig,
+                    "excerpt": re.sub(r"\s+", " ", (main or joined))[:110],
+                    "row": {k: str(v) for k, v in flat.items()}})
+
     def walk(node, depth, idx):
         if depth > 3 or len(out) > 400:
             return
+        pos = "/".join(idx) or "1"
         if isinstance(node, list):
             for i, it in enumerate(node, 1):
                 walk(it, depth + 1, idx + [str(i)])
         elif isinstance(node, dict):
-            flat = {k: v for k, v in node.items() if isinstance(v, (str, int, float)) and not isinstance(v, bool)}
-            if len(flat) >= 3 and len(node) >= 3:
+            flat = {k: v for k, v in node.items()
+                    if isinstance(v, (str, int, float)) and not isinstance(v, bool)}
+            if len(flat) >= 3:
                 joined = " | ".join("%s=%s" % (k, v) for k, v in flat.items())
                 c = classify(joined)
                 if c:
-                    kind, sig = c
-                    pairs = [(k, str(v)) for k, v in flat.items()]
-                    main = _main_cell(pairs)
-                    out.append({"file": rel, "pos": "/".join(idx) or "1", "src": "table", "kind": kind,
-                                "signals": sig,
-                                "excerpt": re.sub(r"\s+", " ", (main or joined))[:110],
-                                "row": {k: str(v) for k, v in flat.items()}})
+                    emit(flat, pos, c[0], c[1])
+                else:
+                    s = _schema_signal(flat)
+                    if s:
+                        emit(flat, pos, s[0], s[1])
+            elif len(flat) >= 2:
+                s = _schema_signal(flat)
+                if s:
+                    emit(flat, pos, s[0], s[1])
             for k, v in node.items():
                 if isinstance(v, (list, dict)) and str(k).lower() in JSON_LEDGER_KEYS:
                     walk(v, depth + 1, idx + [str(k)])
@@ -397,9 +471,13 @@ def main():
     ap.add_argument("--max-files", type=int, default=14)
     ap.add_argument("--max-tables", type=int, default=20)
     ap.add_argument("--no-tables", action="store_true", help="Markdown only (v0.4.x behaviour)")
+    ap.add_argument("--no-schema", action="store_true",
+                    help="do not recognise typed (value, unit) ledger entries (v0.6.0 behaviour)")
     ap.add_argument("--out", help="write combined Markdown here")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args()
+    global USE_SCHEMA
+    USE_SCHEMA = not args.no_schema
 
     mt = 0 if args.no_tables else args.max_tables
     results = []
