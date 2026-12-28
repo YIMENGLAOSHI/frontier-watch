@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.0",
+  "version": "v0.5.1",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -57,7 +57,8 @@
         ],
         "version": "v2",
         "note": "v2 于 2026-12-26 推送；coverage 现为必填，旧记录不补判 unaccepted"
-      }
+      },
+      "implemented": true
     },
     {
       "id": "SIM-002",
@@ -91,13 +92,23 @@
         "path": "engine/residual_attribution.py",
         "implemented": true,
         "checks": [
-          "residual_attribution.py"
+          "engine/residual_attribution.py",
+          "engine/model_class_compare.py",
+          "protocols/residual_attribution.md",
+          "protocols/residual_attribution.example.json",
+          "engine/sim_selftest.py"
         ],
-        "known_gap": "缺候选模型类比较（边际似然），当前只做方差分解+CUSUM；见 docs/93",
-        "deferred": [
-          "decision_threshold"
-        ]
-      }
+        "v0_5_checks": [
+          "model_class_marginal_likelihood",
+          "decision_threshold",
+          "ill_conditioned_design_excluded"
+        ],
+        "self_test": "cd engine && python sim_selftest.py (sim002_ block 17 assertions)",
+        "known_gap_resolved": "候选模型类比较（Laplace 边际似然）与 decision_threshold 已于 2026-12-26 实装；此前的 known_gap 与 deferred 为索引滞后",
+        "deferred": [],
+        "note": "见 docs/99 §6"
+      },
+      "implemented": true
     },
     {
       "id": "DATA-003",
@@ -115,7 +126,11 @@
       "hard_rules": [
         "六字段任一缺失 → admission=rejected",
         "消融增益不可重复 → 停用，禁止继续加量",
-        "无责任链 → 拒绝准入"
+        "无责任链 → 拒绝准入",
+        "validation_privacy 为否定或未知表述 → rejected",
+        "sample_level_privacy 缺失或不在枚举内 → rejected",
+        "sample_level 承诺但攻击强度无量化指标 → rejected",
+        "声称差分隐私但 dp_epsilon 缺失/非数值/≤0 → rejected"
       ],
       "repos": [
         "garden-contamination",
@@ -129,15 +144,24 @@
         "repo": "garden-contamination",
         "path": "tools/admission_check.py",
         "implemented": true,
+        "version": "v0.5.0",
         "checks": [
-          "admission_check.py"
+          "tools/admission_check.py",
+          "templates/合成数据准入表.md",
+          "protocols/synthetic_admission.md"
         ],
-        "deferred": [
-          "dp_epsilon",
-          "sample_level_privacy"
+        "required_fields_count": 25,
+        "v0_5_checks": [
+          "privacy_negative_statement",
+          "sample_level_privacy_tier",
+          "sample_level_attack_metric",
+          "dp_epsilon_conditional"
         ],
-        "deferred_reason": "需先核对 admission_check.py 既有 22 项检查，避免重复字段；见 docs/93"
-      }
+        "self_test": "python tools/admission_check.py --self-test (45 assertions, offline)",
+        "note": "既有 25 个必填字段中无任何 DP 参数，validation_privacy 仅非空判定，故 dp_epsilon/sample_level_privacy 属缺失判定而非重复字段；deferred 已清空；见 docs/99",
+        "backward_compat": "隐私判定有意不向后兼容，--no-privacy-v2 可回退四项隐私规则"
+      },
+      "implemented": true
     },
     {
       "id": "REPRO-004",
@@ -175,7 +199,8 @@
           "repro_bounds compatibility interval"
         ],
         "note": "双门判是否算复现；repro_bounds 判数字差多少仍算同一个数，先相容后过门"
-      }
+      },
+      "implemented": true
     },
     {
       "id": "EVAL-005",
@@ -324,7 +349,7 @@
     "revoked"
   ],
   "gap_fills": "docs/80-gap-fills.md",
-  "updated": "2026-12-26",
+  "updated": "2026-12-28",
   "ci": {
     "toolkit_repo": "frontier-watch",
     "toolkit_path": "tools/protocol_check.py",
@@ -352,7 +377,8 @@
     ],
     "toolkit_paths": [
       "tools/protocol_check.py",
-      "tools/repro_bounds.py"
+      "tools/repro_bounds.py",
+      "tools/passk_interval.py"
     ],
     "version": "v0.4.2"
   },
