@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.1",
+  "version": "v0.5.2",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -130,7 +130,12 @@
         "validation_privacy 为否定或未知表述 → rejected",
         "sample_level_privacy 缺失或不在枚举内 → rejected",
         "sample_level 承诺但攻击强度无量化指标 → rejected",
-        "声称差分隐私但 dp_epsilon 缺失/非数值/≤0 → rejected"
+        "声称差分隐私但 dp_epsilon 缺失/非数值/≤0 → rejected",
+        "声称差分隐私但 dp_delta 缺失或不在 (0,1) → rejected",
+        "报 AUC 而无工作点：sample_level rejected，distribution_level warning",
+        "sample_level 且非成员集不独立 → rejected",
+        "sample_level 缺距离指标或填 none → rejected",
+        "distance_metric=dcr 且无工作点：sample_level rejected"
       ],
       "repos": [
         "garden-contamination",
@@ -144,7 +149,7 @@
         "repo": "garden-contamination",
         "path": "tools/admission_check.py",
         "implemented": true,
-        "version": "v0.5.0",
+        "version": "v0.6.0",
         "checks": [
           "tools/admission_check.py",
           "templates/合成数据准入表.md",
@@ -157,9 +162,21 @@
           "sample_level_attack_metric",
           "dp_epsilon_conditional"
         ],
-        "self_test": "python tools/admission_check.py --self-test (45 assertions, offline)",
-        "note": "既有 25 个必填字段中无任何 DP 参数，validation_privacy 仅非空判定，故 dp_epsilon/sample_level_privacy 属缺失判定而非重复字段；deferred 已清空；见 docs/99",
-        "backward_compat": "隐私判定有意不向后兼容，--no-privacy-v2 可回退四项隐私规则"
+        "self_test": "python tools/admission_check.py --self-test (65 assertions, offline)",
+        "v0_6_checks": [
+          "auc_requires_operating_point",
+          "fpr_target_and_tpr_paired",
+          "independent_nonmember_set",
+          "distance_metric_declared",
+          "dcr_not_standalone",
+          "dp_delta_required"
+        ],
+        "privacy_evidence": "级别 + 工作点(FPR目标与该处TPR) + 独立非成员集 + 距离指标 + 完整(epsilon,delta) 五项齐备才算样本级证据",
+        "sources": [
+          "docs/99-data003-privacy-fields.md",
+          "docs/100-zhihu-privacy-metrics.md"
+        ],
+        "backward_compat": "--no-privacy-v2 回退四项 v0.5.0 隐私规则；v0.6.0 工作点规则无回退开关"
       },
       "implemented": true
     },
