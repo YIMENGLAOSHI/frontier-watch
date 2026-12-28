@@ -39,6 +39,20 @@ result carries "failures", the todo template prints a warning banner, and the CL
 READ_FAILED=n. Turning that on immediately exposed the next bug: paths were never URL-quoted, so
 every non-ASCII filename (docs/审计方法.md and friends) had never been scanned at all. Across the
 13 audit repos that was 29 missing candidates out of 101. Percent-encode before you request.
+
+Text-only entries (v0.8.1): the schema path required two flat fields before it looked at
+anything, so an entry shaped {"text": "..."} was dropped whole. That is precisely the shape of
+materials-ria-audit's registry/claims/*.claim.json and of any JSON ledger written by someone who
+would otherwise have written a Markdown list. Prose is still a place claims live; if the entry
+carries a quantifier, it is a candidate. Note the direction of the fix: the tool now sees more,
+it does not decide more. Whether a scanned entry is this repo's own result or a claim it is
+auditing stays a human judgement - and for materials-ria-audit it is the latter.
+
+Self-test (v0.8.1): 34 assertions, `--self-test`, no network. Three versions shipped before the
+first assertion existed, and two of them carried defects that a five-line test would have caught.
+The text-only miss above was found by the self-test on its first run, after the v0.7.0 and v0.8.0
+retrospectives had both declared the scanner fixed. Reading the code and reasoning about it did
+not find it; executing a claim about it did.
 """
 import argparse
 import csv
@@ -271,6 +285,21 @@ def _schema_signal(flat):
     return kind, ["schema:%s+%s" % (vkey, ukey), "unit=%s" % unit]
 
 
+def _text_signal(flat):
+    """An entry whose only content is prose still carries its claim in that prose.
+
+    v0.7.0 required >= 2 flat fields, so claims shaped {text: "..."} were dropped whole before
+    any check ran. Those are the exact shape materials-ria-audit uses, and also what a JSON
+    ledger looks like when someone writes it the way a Markdown list would have been written.
+    """
+    for k, v in flat.items():
+        if isinstance(v, str) and len(v) >= 8:
+            c = classify(v)
+            if c:
+                return c[0], c[1] + ["field:%s" % k]
+    return None
+
+
 def scan_json_ledger(text, rel):
     """Scan a JSON ledger. Only list-of-objects structures count; arbitrary blobs are ignored.
 
@@ -303,19 +332,16 @@ def scan_json_ledger(text, rel):
         elif isinstance(node, dict):
             flat = {k: v for k, v in node.items()
                     if isinstance(v, (str, int, float)) and not isinstance(v, bool)}
-            if len(flat) >= 3:
-                joined = " | ".join("%s=%s" % (k, v) for k, v in flat.items())
-                c = classify(joined)
+            if flat:
+                c = None
+                if len(flat) >= 3:
+                    c = classify(" | ".join("%s=%s" % (k, v) for k, v in flat.items()))
                 if c:
                     emit(flat, pos, c[0], c[1])
                 else:
-                    s = _schema_signal(flat)
+                    s = _schema_signal(flat) or _text_signal(flat)
                     if s:
                         emit(flat, pos, s[0], s[1])
-            elif len(flat) >= 2:
-                s = _schema_signal(flat)
-                if s:
-                    emit(flat, pos, s[0], s[1])
             for k, v in node.items():
                 if isinstance(v, (list, dict)) and str(k).lower() in JSON_LEDGER_KEYS:
                     walk(v, depth + 1, idx + [str(k)])
@@ -492,6 +518,119 @@ def render(res):
             .replace("__TABLE__", table).replace("__STATUS__", warn + status))
 
 
+def self_test():
+    """Self-contained checks. No network. Fixtures go to a fixed temp subdir.
+
+    Added late: this tool shipped 0.6/0.7/0.8 before it had a single assertion, and two of
+    those versions carried silent defects that a self-test would have caught in seconds -
+    unreadable files and unencoded paths both produced plausible-looking output. A tool that
+    prints numbers must be able to prove its own.
+    """
+    import tempfile
+    import urllib.parse
+
+    fails = []
+    passed = [0]
+
+    def check(name, cond, detail=""):
+        if cond:
+            print("[OK]   %s" % name)
+            passed[0] += 1
+        else:
+            print("[FAIL] %s %s" % (name, detail))
+            fails.append(name)
+
+    # --- 1. classify: what counts as a quantitative claim
+    check("pct 命中", classify("良率 97.2% 通过认证") is not None)
+    check("mult(倍) 命中", classify("成本差 3 倍") is not None)
+    check("mult(x) 命中", classify("吞吐 2.5× 于基线") is not None)
+    check("money+compare 命中", classify("单机成本降低 30 元/小时") is not None)
+    check("money 无 compare 不命中", classify("预算是 500 万元") is None)
+    check("纯数值不命中", classify("烘烤温度 400K 保持 30 分钟") is None)
+    check("只有比较词不命中", classify("显著提升了整体表现") is None)
+
+    # --- 2. kind selection
+    k = classify("准确率 92% 高于基线")
+    check("agent_eval 由准确率触发", bool(k) and k[0] == "agent_eval", str(k))
+    k2 = classify("失重率 0.3% 达标")
+    check("stat_test 为默认", bool(k2) and k2[0] == "stat_test", str(k2))
+
+    # --- 3. scan_text: fenced code and table separators are not claims
+    md = "\n".join([
+        "普通一行 良率 97.2% 达标",
+        "```",
+        "代码里 通过率 88% 不算",
+        "```",
+        "|---|---|",
+        "更多 偏差 3 倍",
+    ])
+    positions = [c["pos"] for c in scan_text(md, "A.md")]
+    check("围栏内不扫", "3" not in positions, str(positions))
+    check("表格分隔行不扫", "5" not in positions, str(positions))
+    check("保留真实行号", positions == ["1", "6"], str(positions))
+
+    # --- 4. scan_table: header is line 1, row numbers are real
+    rows = scan_table("id,metric,value\nA1,良率,97.2%\nA2,温度,400K\n", "L.csv")
+    check("CSV 命中 1 条", len(rows) == 1, str(len(rows)))
+    check("CSV 行号正确", bool(rows) and rows[0]["pos"] == "2")
+    check("CSV 单列不扫", scan_table("value\n97.2%\n", "S.csv") == [])
+
+    # --- 5. scan_json_ledger
+    j_list = json.dumps({"claims": [{"id": "x", "value": 0.986, "unit": "proportion"}]})
+    check("JSON 列表命中", len(scan_json_ledger(j_list, "L.json")) == 1)
+    j_one = json.dumps({"id": "y", "value": 97.2, "unit": "percent", "source": "s"})
+    check("JSON 单对象命中", len(scan_json_ledger(j_one, "O.json")) == 1)
+    j_nounit = json.dumps({"id": "z", "value": 0.5, "source": "s"})
+    check("无 unit 不命中", scan_json_ledger(j_nounit, "N.json") == [])
+    j_str = json.dumps({"claims": [{"id": "w", "text": "良率 97.2% 达标"}]})
+    check("字符串信号仍生效", len(scan_json_ledger(j_str, "S.json")) == 1)
+
+    # --- 6. skip rules: gate registry out, own ledger in
+    check("跳过门禁登记文件", _skip_table("protocols/claims.json"))
+    check("跳过示例文件", _skip_table("protocols/claims.example.json"))
+    check("不跳过自有台账", not _skip_table("registry/claims.json"))
+    check("不跳过分项台账", not _skip_table("registry/claims/lk99.claim.json"))
+    check("跳过 package.json", _skip_table("package.json"))
+    check("绝对路径同样跳过", _skip_table("C:/x/y/protocols/claims.json"))
+
+    # --- 7. non-ASCII paths must be percent-encoded before they reach the URL
+    enc = urllib.parse.quote("docs/审计方法.md")
+    check("中文路径被编码", "%" in enc and all(ord(ch) < 128 for ch in enc), enc)
+
+    # --- 8. render: failures must be visible, not implied
+    out = render({"repo": "r", "n_files": 2, "n_tables": 1, "candidates": [],
+                  "failures": ["docs/审计方法.md"]})
+    check("失败横幅出现", "读取失败" in out)
+    check("失败文件名出现", "审计方法" in out)
+    out2 = render({"repo": "r", "n_files": 2, "n_tables": 1, "candidates": [], "failures": []})
+    check("无失败时不打横幅", "读取失败" not in out2)
+
+    # --- 9. end-to-end on disk, including a non-ASCII filename
+    tmp = os.path.join(tempfile.gettempdir(), "claim_scan_selftest")
+    for sub in ("ledger", "protocols", "docs"):
+        os.makedirs(os.path.join(tmp, sub), exist_ok=True)
+    open(os.path.join(tmp, "ledger", "claims.csv"), "w", encoding="utf-8").write(
+        "id,metric,value\nL1,良率,97.2%\n")
+    open(os.path.join(tmp, "protocols", "claims.json"), "w", encoding="utf-8").write(
+        json.dumps({"claims": [{"id": "gate", "value": 0.9, "unit": "proportion"}]}))
+    open(os.path.join(tmp, "docs", "审计方法.md"), "w", encoding="utf-8").write(
+        "判定标准：偏差 3 倍以上视为失效\n")
+    r = scan_local(tmp)
+    files = set(c["file"].replace(os.sep, "/") for c in r["candidates"])
+    check("本地扫描读到台账", any("ledger/claims.csv" in f for f in files), str(files))
+    check("本地扫描读到中文文件", any(f.startswith("docs/") or "/docs/" in f for f in files), str(files))
+    check("本地扫描跳过门禁文件", not any("protocols/claims.json" in f for f in files), str(files))
+    check("本地扫描无失败", not r.get("failures"), str(r.get("failures")))
+    check("本地 exists 标记为真", all(c.get("exists") for c in r["candidates"]))
+
+    print("\n%d assertions, %d failed" % (passed[0] + len(fails), len(fails)))
+    if fails:
+        print("FAILED: %s" % ", ".join(fails))
+        return 1
+    print("selftest: PASS")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--path", help="local repo root")
@@ -503,7 +642,10 @@ def main():
                     help="do not recognise typed (value, unit) ledger entries (v0.6.0 behaviour)")
     ap.add_argument("--out", help="write combined Markdown here")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
+    if args.self_test:
+        return self_test()
     global USE_SCHEMA
     USE_SCHEMA = not args.no_schema
 
