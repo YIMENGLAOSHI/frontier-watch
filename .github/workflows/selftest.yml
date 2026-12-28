@@ -1,0 +1,26 @@
+name: selftest
+
+# The protocol tools decide verdicts. A tool with no assertions is a tool whose bugs are
+# indistinguishable from findings, so each one that can check itself runs here on every push.
+# claim_scan --self-test and repro_bounds --self-test are both offline: no token, no network.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: claim_scan.py self-test
+        run: python tools/claim_scan.py --self-test
+      - name: repro_bounds.py self-test
+        run: python tools/repro_bounds.py --self-test
+      - name: passk_interval.py self-test
+        run: python tools/passk_interval.py --self-test
