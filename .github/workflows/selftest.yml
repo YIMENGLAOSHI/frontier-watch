@@ -26,3 +26,5 @@ jobs:
         run: python tools/passk_interval.py --self-test
       - name: eval_validity.py self-test
         run: python tools/eval_validity.py --self-test
+      - name: protocol_check.py self-test
+        run: python tools/protocol_check.py --self-test
