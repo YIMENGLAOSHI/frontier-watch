@@ -1,5 +1,33 @@
 # CHANGELOG
 
+## 2026-12-30 — 协议索引 v0.5.11
+
+> 协议索引版本（`protocols/protocols.json` 的 `version`），非工具版本。
+
+新增 `OBS-002`。与 `OBS-001` 不是同一类缺口：`OBS-001` 是「装不下」，`OBS-002` 是「没扫到」。
+
+**机制。** `claim_scan.py` 的 `classify()` 入口条件是 `has_pct or has_mult or (has_money and COMPARE)`。一句话要成为候选，必须有百分号、必须有倍数，或者必须有货币且带比较词。量级单位（万、亿、Wh/kg、颗、款、台）不在任何一路里。
+
+**实测三处漏报**（直接调用 `classify()`）：
+
+| 文本 | 返回 |
+|---|---|
+| Starlink 用户数 600 万 / 1000 万 | `None` |
+| 千帆 1.5 万 + GW 1.3 万 + 鸿鹄 1 万 = 3.8 万颗 | `None` |
+| 260–480 Wh/kg、400 Wh/kg | `None` |
+
+同仓带百分号的偏差句全部扫到。不是随机漏，是系统性偏向相对量。
+
+**后果。** `leo-constellation-audit` 最重要的结论 `wanxing-total-38k`（38000 颗）原文被 `classify()` 判 `None`——它从未出现在候选清单里，是人工登记进去的。同一仓被扫到的四条候选全是「4 万+ → +5.3%」「5.3 万 → +39.5%」这类偏差句：扫描器看到的是偏差，不是总量。
+
+**为什么不这一轮就改扫描器。** 加一路量级信号（`\d+\s*(?:万|亿|Wh/kg|颗|款|台|件)`）会把 13 仓 131 条候选全量重算，增量未知可能数倍，每仓差额都要重做；误报风险也高于百分比，词边界与白名单必须用真实台账校准——`VALUE_KEYS`/`UNIT_KEYS` 已经踩过一次「按合理猜测列清单、合成夹具全过、真实台账未校准」。先量出增量，再决定合不合。
+
+**与 OBS-001 的关系。** `OBS-001` 是数字扫到了但没有 kind 承载；`OBS-002` 是连候选都不是。两者叠加是双重漏——先漏识别，再漏承载，修其一不够。
+
+**本轮顺带完成**：`leo-constellation-audit` 补登 `starlink-users-10m-mid2026`（人工识别，`source_date: 2026-06`、`reconciled: false`、`can_be_quoted: false`），并暴露该仓三条既有 claim 全部缺 `source_date`（`media-40k`/`media-53k` 是时效敏感媒体口径，缺日期无法判断是否过时，未代为编造日期）；`minilidar-supply-audit` 补登 JT128/JT16 两条价格条目，并修正资格条目表述（16 维中 0 维达 E1，10–11 维连厂商声称都没有，其余 5–6 维仅 E2）；`solid-state-audit` 补登国轩良率、宁德目标、比亚迪 60Ah 低温与循环共 3 条。
+
+`docs/104-numeric-signal-recall-gap.md` 4229B。
+
 ## 2026-12-30 — 协议索引 v0.5.10
 
 > 协议索引版本（`protocols/protocols.json` 的 `version`），非工具版本。
