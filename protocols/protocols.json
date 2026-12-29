@@ -107,7 +107,7 @@
           "decision_threshold",
           "ill_conditioned_design_excluded"
         ],
-        "self_test": "cd engine && python sim_selftest.py (sim002_ block 17 assertions)",
+        "self_test": "cd engine && python sim_selftest.py (sim002_ block 17 assertions); cd engine && python model_form_uncertainty.py --self-test (26 assertions)",
         "known_gap_resolved": "候选模型类比较（Laplace 边际似然）与 decision_threshold 已于 2026-12-26 实装；此前的 known_gap 与 deferred 为索引滞后",
         "deferred": [],
         "note": "见 docs/99 §6",
@@ -119,7 +119,7 @@
           "self_test": "python engine/model_form_uncertainty.py --self-test (26 assertions, offline)",
           "rule": "多个模型形式对同一数据点的预测取包络，极差 > 调用方容差 → model_form_dominant；<= → parameter_dominant；参考值落在包络外 → form_set_incomplete；单一形式 → insufficient_forms",
           "tolerance_policy": "无默认容差：缺 model_form_tolerance 退出码 3；tolerance_basis 为空只 warning",
-          "ci_status": "未接入 engine/sim_selftest.py"
+          "ci_status": "已由 garden-simulator .github/workflows/ci.yml 覆盖：cd engine && python model_form_uncertainty.py --self-test（2026-12-29 接入，run 52540570382 step 4 success）"
         }
       },
       "implemented": true
