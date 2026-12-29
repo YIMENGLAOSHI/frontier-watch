@@ -24,3 +24,5 @@ jobs:
         run: python tools/repro_bounds.py --self-test
       - name: passk_interval.py self-test
         run: python tools/passk_interval.py --self-test
+      - name: eval_validity.py self-test
+        run: python tools/eval_validity.py --self-test
