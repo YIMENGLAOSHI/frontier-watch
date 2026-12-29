@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.3",
+  "version": "v0.5.4",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -259,7 +259,9 @@
           "tools/protocol_check.py#check_agent",
           "docs/90-unified-ci.md",
           "docs/91-field-calibration.md",
-          "protocols/claims.example.json"
+          "protocols/claims.example.json",
+          "tools/eval_validity.py",
+          "protocols/eval.example.json"
         ],
         "requires_claims_file": "protocols/claims.json",
         "ci_workflow": ".github/workflows/protocols.yml",
@@ -286,6 +288,27 @@
           "prereg_order",
           "selection_bias",
           "coverage_vs_selected"
+        ],
+        "v0_5_checks": [
+          "contamination_method_declared",
+          "weak_method_limit_required",
+          "cutoff_dates_required",
+          "not_detected_downgraded",
+          "detected_zero_when_clean",
+          "validator_strength_separate",
+          "runtime_retrieval_declared",
+          "prompt_template_hash_required",
+          "canary_guid_uuid",
+          "saturation_headroom"
+        ],
+        "separates_modes": [
+          "training_contamination",
+          "validator_weakness",
+          "runtime_retrieval"
+        ],
+        "self_test": "python tools/eval_validity.py --self-test (50 assertions, offline)",
+        "sources": [
+          "docs/102-eval-validity.md"
         ]
       },
       "implemented": true
@@ -376,7 +399,7 @@
     "revoked"
   ],
   "gap_fills": "docs/80-gap-fills.md",
-  "updated": "2026-12-28",
+  "updated": "2026-12-29",
   "ci": {
     "toolkit_repo": "frontier-watch",
     "toolkit_path": "tools/protocol_check.py",
