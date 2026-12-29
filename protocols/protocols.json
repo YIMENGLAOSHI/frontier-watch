@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.9",
+  "version": "v0.5.10",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -432,7 +432,7 @@
     "revoked"
   ],
   "gap_fills": "docs/80-gap-fills.md",
-  "updated": "2026-12-29",
+  "updated": "2026-12-30",
   "ci": {
     "toolkit_repo": "frontier-watch",
     "toolkit_path": "tools/protocol_check.py",
@@ -474,7 +474,7 @@
   "observations": [
     {
       "id": "OBS-001",
-      "title": "分级分布型结论没有对应 kind",
+      "title": "非单值型结论没有对应 kind（分布表 / 计数 / 区间）",
       "doc": "docs/103-graded-distribution-gap.md",
       "date": "2026-12-29",
       "status": "recorded",
@@ -488,13 +488,21 @@
         "level_basis_traceable"
       ],
       "why_not_in_protocol": "单案例；守恒检查需猜哪一列是计数，误报风险高于收益；判定粒度不同——六协议是逐条 claim 判定，守恒是表内自洽",
-      "next_trigger": "出现第二张分级分布表时，先落地为 claim_scan 的附加提示，再考虑新 kind",
+      "next_trigger": "分形态触发：哪个形态先出现第二例，就先做该形态的检查器。分布表第二例 -> claim_scan 附加提示（守恒/互斥/穷尽）；区间或双端第二例 -> 先强制声明 range/pair，再做端点序与派生量反算，quant_claim 补可选字段即可，不开新 kind；单条计数 -> 不做检查器，只做人工覆盖复核",
       "found_defect": "semi-equip-audit RESULTS.md: R0 标 ×5 但列 6 个编号，标注合计 10 与标题 11 不符",
       "second_case_seen": {
         "repo": "medimaging-audit",
         "form": "single count (2 cross-caliber violations), not a distribution table",
         "verdict": "缺口确认存在但形态不足，仍不收进协议",
         "why_not_checkable": "单条计数没有内部不变量；守恒检查只对分布表有意义"
+      },
+      "third_case_seen": {
+        "repo": "ai-compute-audit",
+        "form": "interval / dual-end with derived delta (N-16-12 range 1.18-1.26; N-16-11 1.50->1.27 delta 15.3%; N-16-13 1.45->1.18 delta 18.6%)",
+        "verdict": "缺口确认存在且可纯算术检查，但只有一张区间表，仍不收进协议",
+        "delta_recomputed": "N-16-11 (1.50-1.27)/1.50 = 15.333% vs claimed 15.3% match; N-16-13 (1.45-1.18)/1.45 = 18.621% vs claimed 18.6% match",
+        "why_not_checkable": "quant_claim 只有 value/unit，机器无法区分「实测就是 1.26」与「区间上界是 1.26」；且同是两个数，range 与 pair 语义相反，按 from/to 算 range 会得出原文没有的 -6.78%",
+        "current_handling": "N-16-12 取上界 1.26 加 quote_scope；N-16-11/13 拒登并写入 unregistered_note，完整口径保留在 ledger/data_audit.csv 原位"
       },
       "also_found": "medimaging-audit 台账原只登记联影 90% 不可比，未登记西门子 70% 口径完整；已补 siemens-70pct-crosscaliber-clean 与 medimaging-crosscaliber-violations-2"
     }
