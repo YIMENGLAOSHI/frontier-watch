@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 2026-12-29 — 协议索引 v0.5.9
+
+> 协议索引版本（`protocols/protocols.json` 的 `version`），非工具版本。
+
+`medimaging-audit` 的 28 条候选复核后补登记两条，其中一条暴露了选择性登记。
+
+**漏掉的正面判定。** 台账原有 `united-90pct-crosscaliber`（联影「剂量降低 90%」缺对照口径，判跨口径不可比），但没有对应的西门子 M-04「剂量降低 70%」——后者声明了 vs 传统 CT 的对照，口径完整，正文判「干净」。只记不利判定、不记有利判定，台账本身就是选择性登记。已补 `siemens-70pct-crosscaliber-clean`，`reconciled: true` 但 `can_be_quoted: false`：口径完整不等于可横向比较，不得把 70% 与 90% 直接比大小。
+
+**漏掉的计数。** 「违规 2 条」是判定结果，此前只存在于正文，已补 `medimaging-crosscaliber-violations-2`（`kind: general`，门禁给 warning）。
+
+这条是 `OBS-001` 的第二个案例，但形态不足：它是单条计数，不是分布表，没有内部不变量可查。守恒检查只在分布表上有意义，单条计数要回到正文逐条核对，属于人工复核而非算术。因此仍不收进协议，`OBS-001` 的触发条件收窄为「出现第二张**分布表**」。
+
 ## 2026-12-29 — 协议索引 v0.5.8
 
 > 协议索引版本（`protocols/protocols.json` 的 `version`），非工具版本。
