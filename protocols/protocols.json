@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.6",
+  "version": "v0.5.7",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -75,7 +75,8 @@
         "只报 RMSE/R2/MAE 的报告 → 标 unsupported",
         "越界必须 out_of_domain=true，禁止静默外推",
         "变点报告与模型误差分开归档",
-        "校准集结构状态必须显式记录"
+        "校准集结构状态必须显式记录",
+        "模型形式不确定性的容差必须由调用方声明并有依据，禁止内置默认值"
       ],
       "repos": [
         "garden-simulator",
@@ -96,7 +97,10 @@
           "engine/model_class_compare.py",
           "protocols/residual_attribution.md",
           "protocols/residual_attribution.example.json",
-          "engine/sim_selftest.py"
+          "engine/sim_selftest.py",
+          "engine/model_form_uncertainty.py",
+          "protocols/model_form_uncertainty.md",
+          "protocols/model_form_uncertainty.example.json"
         ],
         "v0_5_checks": [
           "model_class_marginal_likelihood",
@@ -106,7 +110,17 @@
         "self_test": "cd engine && python sim_selftest.py (sim002_ block 17 assertions)",
         "known_gap_resolved": "候选模型类比较（Laplace 边际似然）与 decision_threshold 已于 2026-12-26 实装；此前的 known_gap 与 deferred 为索引滞后",
         "deferred": [],
-        "note": "见 docs/99 §6"
+        "note": "见 docs/99 §6",
+        "model_form_uncertainty": {
+          "module": "engine/model_form_uncertainty.py",
+          "version": "v0.1.0",
+          "doc": "protocols/model_form_uncertainty.md",
+          "example": "protocols/model_form_uncertainty.example.json",
+          "self_test": "python engine/model_form_uncertainty.py --self-test (26 assertions, offline)",
+          "rule": "多个模型形式对同一数据点的预测取包络，极差 > 调用方容差 → model_form_dominant；<= → parameter_dominant；参考值落在包络外 → form_set_incomplete；单一形式 → insufficient_forms",
+          "tolerance_policy": "无默认容差：缺 model_form_tolerance 退出码 3；tolerance_basis 为空只 warning",
+          "ci_status": "未接入 engine/sim_selftest.py"
+        }
       },
       "implemented": true
     },
@@ -135,7 +149,9 @@
         "报 AUC 而无工作点：sample_level rejected，distribution_level warning",
         "sample_level 且非成员集不独立 → rejected",
         "sample_level 缺距离指标或填 none → rejected",
-        "distance_metric=dcr 且无工作点：sample_level rejected"
+        "distance_metric=dcr 且无工作点：sample_level rejected",
+        "最差子群值与汇总值方向矛盾 → rejected",
+        "DP 子群相对误差低于汇总相对误差 → rejected"
       ],
       "repos": [
         "garden-contamination",
@@ -149,7 +165,7 @@
         "repo": "garden-contamination",
         "path": "tools/admission_check.py",
         "implemented": true,
-        "version": "v0.7.0",
+        "version": "v0.7.1",
         "checks": [
           "tools/admission_check.py",
           "templates/合成数据准入表.md",
@@ -162,7 +178,7 @@
           "sample_level_attack_metric",
           "dp_epsilon_conditional"
         ],
-        "self_test": "python tools/admission_check.py --self-test (85 assertions, offline)",
+        "self_test": "python tools/admission_check.py --self-test (100 assertions, offline)",
         "v0_6_checks": [
           "auc_requires_operating_point",
           "fpr_target_and_tpr_paired",
@@ -186,7 +202,16 @@
           "subgroup_worst_case_numbered",
           "dp_subgroup_error_reported"
         ],
-        "subgroup_rule": "汇总隐私证据不能代表稀薄子群：必须声明分组维度、报最差一端（风险型取 max、效用型取 min），DP 下子群相对误差与汇总相对误差分开报；mean 聚合一律 rejected"
+        "subgroup_rule": "汇总隐私证据不能代表稀薄子群：必须声明分组维度、报最差一端（风险型取 max、效用型取 min），DP 下子群相对误差与汇总相对误差分开报；mean 聚合一律 rejected",
+        "v0_7_1_checks": [
+          "subgroup_worst_value_present",
+          "subgroup_overall_value_present",
+          "worst_vs_overall_direction_by_metric",
+          "worst_equals_overall_warns",
+          "single_value_only_warns",
+          "dp_subgroup_error_not_below_overall"
+        ],
+        "subgroup_consistency_rule": "最差子群值与汇总值必须可比：privacy_risk 方向最差不低于汇总，utility 方向最不高于汇总，矛盾即 blocker，两值相等 warning，只填一个 warning；DP 下子群相对误差低于汇总相对误差 blocker。这是纯不等式不是阈值：能发现矛盾，不能发现口径偏移"
       },
       "implemented": true
     },
@@ -438,7 +463,7 @@
       "tools/repro_bounds.py",
       "tools/passk_interval.py"
     ],
-    "version": "v0.4.2"
+    "version": "v0.4.3"
   },
   "claim_kinds": {
     "agent_eval": "EVAL-005",
