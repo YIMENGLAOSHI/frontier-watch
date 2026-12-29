@@ -1,8 +1,8 @@
 # EVAL-005 v0.5：评测有效性的三条独立判据
 
 日期：2026-12-29
-落点：`tools/eval_validity.py` v0.1.0，配套 `protocols/eval.example.json`
-自检：`python tools/eval_validity.py --self-test`（50 条断言，离线，无网络依赖）
+落点：`tools/eval_validity.py` v0.2.0，配套 `protocols/eval.example.json`
+自检：`python tools/eval_validity.py --self-test`（64 条断言，离线，无网络依赖）
 
 ## 1. 为什么要把「这个基准干净」拆成三件事
 
@@ -43,9 +43,14 @@ blocker → `unaccepted`；warning → `provisional`；无 → `accepted`。
 | C15 | `canary_guid` 存在但非 UUID | blocker | 不能作为检索标记 |
 | C16 | `canary_guid` 缺失 | warning | 训练侧无法反查 |
 | C17 | `saturation.known=false` 而 `headroom` 缺失 | warning | 区分度未量化 |
+| C18 | `claim=clean` 但方法全是字符串级 | blocker | 重述/翻译可绕过，需语义级或时间保护 |
+| C19 | `scanned < eval_total` 而 `claim=clean` | blocker | 未扫部分不能算干净 |
+| C19b | `scanned > eval_total` | blocker | 扫描量不可能大于总量 |
 
 `method` 枚举：`exact_hash` / `ngram` / `embedding` / `model_based` / `time_split` / `none` / `unknown`。
 `claim` 枚举：`clean` / `not_detected` / `unknown`。
+
+v0.2.0 起支持多方法并存：`methods`（数组）优先于 `method`（单值），每条弱方法各写一段 `method_limits[方法名]`。单方法声明仍可用 `method` + `method_limit` 旧写法，两者不冲突。
 
 ## 3. 关键设计的证据
 
@@ -100,6 +105,22 @@ BIG-bench 的做法是在**所有** task definition 文件里写入固定的 can
 
 格式必须是 UUID 才能被检索工具稳定匹配，所以写错格式是 blocker；但并非所有基准都采用 canary，所以缺失只警告，不阻断。
 
+### 3.8 为什么单靠字符串级方法不能声明 clean（C18）
+
+v0.1.0 只要求弱方法写边界，问题是边界写了、声明照样能过。v0.2.0 把它变成硬约束：只要 `claim=clean` 的方法集合全部落在 `exact_hash` / `ngram` 里，直接 blocker。
+
+这不是偏好问题。前面四条证据已经说明重述与翻译能绕过字符串级检测；那么一个只做了字符串级检测的评测集，其「干净」结论的成立范围被限制在「没被逐字复制」这一种情形，而污染的实际形态包含改写、翻译、合成、蒸馏、多轮混合。结论的适用范围与主张不匹配，就不能写成 clean。
+
+允许走 clean 的两条路：至少一种语义级方法（`embedding` / `model_based`）；或走时间保护（`eval_date > model_date`），即设计上不可污染、不依赖检测。后者单独成立是因为它不需要检测方法具备覆盖力，这也解释了 `time_split` 不在 `WEAK_METHODS` 里、也不触发 C18。
+
+### 3.9 为什么扫描量必须对齐总量（C19）
+
+`scanned=100`、`detected=0`、`claim=clean` 是一组看似完整、实际不成立的声明：它只证明被扫的 100 条里没有原题。评测集若有 1055 题，剩下 955 题的状态是未知。
+
+LiveCodeBench 的全量口径是全部 1055 题。把「扫了 100 题没发现」写成「评测集干净」，就是把抽样结论当成总体结论。
+
+所以 `scanned < eval_total` 时 `clean` 直接 blocker；`not_detected` 只 warning，并明确写「检出率只代表被扫描部分」。`scanned > eval_total` 是数据错误，一律 blocker。`scanned` 有而 `eval_total` 无时只 warning——覆盖率算不出来，但也不能替声明方假定分母等于分子。
+
 ## 4. 有意不设的东西
 
 以下阈值可以用，但**没有可靠标定来源，因此不设**，避免变成编造：
@@ -119,10 +140,10 @@ BIG-bench 的做法是在**所有** task definition 文件里写入固定的 can
 
 ## 6. 已知缺口
 
-- **`embedding` 与 `model_based` 没有边界要求**。这两类比字符串级方法强，但同样不是全知：CoDeC 检测的是「是否记住了某个 Benchmark 的精确 Token 序列」，这比「训练过该领域数据」窄得多，作者本人也只主张用于跨模型相对比较（同一基准上 Qwen 68% vs Gemma 5.5%），不支持对单个模型做绝对的「干净/污染」二分。这一限制目前只在文档里，尚未机器化。
-- **不校验 `scanned` 是否覆盖了完整评测集**。报 `scanned=100` 而评测集有 1055 题，工具无法识别。
+- **`embedding` 与 `model_based` 没有边界要求**。这在 v0.2.0 之后形成一处新的张力：C18 把语义级方法变成了通过 clean 的通行证，但通行证本身不带边界说明。CoDeC 这类方法检测的是「是否记住了某个 Benchmark 的精确 Token 序列」，比「训练过该领域数据」窄得多，作者本人也只主张用于跨模型相对比较（同一基准上 Qwen 68% vs Gemma 5.5%），不支持对单个模型做绝对的「干净/污染」二分。这一限制仍只在文档里，尚未机器化——因为一旦要求语义级方法也写边界，就等于承认「任何方法都不足以单独支撑 clean」，那 clean 这个枚举值本身就不该存在。这个取舍留待下一版决定。
+- **`eval_total` 没有来源校验**。分母可以由声明方随手填写，工具无法验证 1055 是否真是该基准的题数；`scanned == eval_total` 只证明两个数字相等。
 - **`method_limit` 只检查非空，不检查内容是否真的说明了局限**。写「无」也能过——这是文本字段的固有上限，只能靠人工复核。
-- **多方法并存未建模**。实际去污染常同时用哈希 + 嵌入 + 人工抽检，当前 schema 只允许单值 `method`，复合方法的覆盖范围无法表达。
+- **多方法的覆盖是「逐条」而非「联合」**。工具检查每条方法各写了边界，但没有建模它们的联合覆盖范围（例如哈希补嵌入后仍漏掉什么）。实际去污染常同时用哈希 + 嵌入 + 人工抽检，联合漏检率需要各自的漏检率估计才能算，目前没有可靠取值来源。
 
 ## 7. 参考来源
 
