@@ -48,11 +48,26 @@ carries a quantifier, it is a candidate. Note the direction of the fix: the tool
 it does not decide more. Whether a scanned entry is this repo's own result or a claim it is
 auditing stays a human judgement - and for materials-ria-audit it is the latter.
 
-Self-test (v0.8.1): 34 assertions, `--self-test`, no network. Three versions shipped before the
+Self-test (v0.8.2): 41 assertions, `--self-test`, no network. Three versions shipped before the
 first assertion existed, and two of them carried defects that a five-line test would have caught.
 The text-only miss above was found by the self-test on its first run, after the v0.7.0 and v0.8.0
 retrospectives had both declared the scanner fixed. Reading the code and reasoning about it did
 not find it; executing a claim about it did.
+
+Magnitude signals (v0.8.2): classify() only accepted percentages, multiples and priced
+comparisons, so every absolute quantity - "3.8 万颗", ">1000 万用户", "260-480 Wh/kg",
+"9024 台" - produced no candidate at all. On leo-constellation-audit that hid the repo's single
+most important number, the 3.8 万 wanxing total, which a human had registered by hand while the
+scanner reported four percentage lines. Recall, not verdicts: an unlisted number cannot be
+reviewed, and "the scanner found nothing" was being read as "there is nothing to register".
+Two limits keep the new rule from flooding the list. Currency amounts are stripped before the
+match, so "预算是 500 万元" stays out (a budget is not a result). In ledger tables the rule only
+reads result columns: test_method, reference_standard, source, as_of and *_est/_plan/_weeks/
+_status columns are excluded, because a sample plan of "3 台/型号" is a method parameter and was
+the single largest noise source (14 of 42 new candidates on minilidar-supply-audit).
+Measured before merging, per the same discipline as v0.8.0: 13 audit repos, 131 -> 160
+candidates (+22.1%), 29 new, ~17% of those already registered by hand, remaining noise two
+currency-plus-magnitude lines. Detail in frontier-watch docs/104-numeric-signal-recall-gap.md.
 """
 import argparse
 import csv
@@ -98,6 +113,13 @@ MAIN_COL_KEYS = ("claim_text", "claimtext", "claim", "statement", "text", "concl
 
 PCT = re.compile(r"\d+(?:\.\d+)?\s*%")
 MULT = re.compile(r"\d+(?:\.\d+)?\s*[×倍]")
+MAGNITUDE = re.compile(r"\d+(?:\.\d+)?\s*(?:万|亿|Wh/kg|Wh/Kg|GWh|MWh|kWh|kW|MW|GW|颗|款|台|件)")
+MONEY_AMT = re.compile(r"[¥$￥]?\s*\d[\d,\.]*\s*(?:万|亿)?\s*(?:元|美元|RMB|USD)")
+MAG_COL_EXCLUDE = ("test_method", "reference_standard", "method", "standard", "protocol",
+                   "source", "sources", "as_of", "date", "note", "notes", "remark", "reason",
+                   "url", "link", "evidence", "basis", "dimension", "id", "ref", "commit", "sha",
+                   "sample_plan", "cost_band_cny_est", "lead_time_weeks_est", "closes_when", "price_status")
+MAG_COL_EXCLUDE_RE = re.compile(r"(?:^|_)(?:est|plan|weeks|week|when|status|band|budget|target|forecast|deadline)$")
 MONEY = re.compile(r"[¥$￥]\s*\d|\d+(?:\.\d+)?\s*(?:亿元|万元|亿美元|元/|美元)")
 COMPARE = re.compile(r"提升|提高|降低|下降|优于|超过|快了|缩短|增长|减少|领先|劣于")
 AGENT = re.compile(r"pass@k|pass\^k|pass_pow|准确率|召回|F1|AUROC|成功率|通过率|得分", re.I)
@@ -165,10 +187,16 @@ __STATUS__
 """
 
 
-def classify(s):
+def _strip_money(t):
+    """Drop currency amounts so budget lines are not read as magnitude signals."""
+    return MONEY_AMT.sub(" ", t)
+
+
+def classify(s, mag_scope=None):
     """Return (kind, signals) if the line looks like a quantitative claim, else None."""
     has_pct, has_mult, has_money = bool(PCT.search(s)), bool(MULT.search(s)), bool(MONEY.search(s))
-    if not (has_pct or has_mult or (has_money and COMPARE.search(s))):
+    has_mag = bool(MAGNITUDE.search(_strip_money(s if mag_scope is None else mag_scope)))
+    if not (has_pct or has_mult or has_mag or (has_money and COMPARE.search(s))):
         return None
     kind = "agent_eval" if (AGENT.search(s) or SAMPLE.search(s)) else "stat_test"
     sig = []
@@ -178,6 +206,8 @@ def classify(s):
         sig.append("mult")
     if has_money:
         sig.append("money")
+    if has_mag:
+        sig.append("magnitude")
     if COMPARE.search(s):
         sig.append("compare")
     return kind, sig
@@ -234,7 +264,10 @@ def scan_table(text, rel):
         if not pairs:
             continue
         joined = " | ".join("%s=%s" % (h, v) for h, v in pairs)
-        c = classify(joined)
+        mag_scope = " | ".join(v for h, v in pairs
+                               if h.lower() not in MAG_COL_EXCLUDE
+                               and not MAG_COL_EXCLUDE_RE.search(h.lower()))
+        c = classify(joined, mag_scope)
         if not c:
             continue
         kind, sig = c
@@ -548,6 +581,19 @@ def self_test():
     check("money 无 compare 不命中", classify("预算是 500 万元") is None)
     check("纯数值不命中", classify("烘烤温度 400K 保持 30 分钟") is None)
     check("只有比较词不命中", classify("显著提升了整体表现") is None)
+
+    # --- 1b. magnitude signals (v0.8.2): absolute quantities, without reading budgets
+    check("magnitude 万颗命中", classify("千帆 1.5 万 + GW 1.3 万 = 3.8 万颗") is not None)
+    check("magnitude 千万用户命中", classify("Starlink 用户数 >1000 万") is not None)
+    check("magnitude 能量密度命中", classify("固态电池 260-480 Wh/kg") is not None)
+    check("magnitude 计入 signals",
+          "magnitude" in (classify("达芬奇装机 9024 台") or (None, []))[1])
+    check("预算金额不触发量级", classify("预算是 500 万元") is None)
+    check("表格 计划列不触发量级",
+          scan_table("dimension,blocking,sample_plan,test_method\n"
+                     "latency_ms,yes,3 台/型号,LED 与振镜同步台架\n", "x.csv") == [])
+    check("表格 结果列仍触发",
+          len(scan_table("claim_text,value,unit\n达芬奇装机 9024 台,9024,台\n", "x.csv")) >= 1)
 
     # --- 2. kind selection
     k = classify("准确率 92% 高于基线")
