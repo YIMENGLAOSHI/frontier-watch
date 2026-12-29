@@ -35,6 +35,12 @@ C17 saturation.known=false 而 headroom 缺失          -> warning
 C18 claim=clean 但方法全是字符串级                   -> blocker（重述/翻译可绕过，需语义级或时间保护）
 C19 scanned < eval_total 而 claim=clean              -> blocker（未扫部分不能算干净）
 C19b scanned > eval_total                            -> blocker
+C20 method 为 embedding/model_based 而 limit 为空    -> blocker（语义级也有盲区：阈值、改写、翻译）
+C21 claim=clean 且 scanned==eval_total 而无总量来源   -> blocker（全量覆盖完全依赖分母口径）
+C21b eval_total_source=estimated/unknown 而 clean     -> blocker（估算总量不能支撑全量覆盖）
+C22 limit 只有占位符（无/无限制/n-a）或过短          -> blocker（写了边界等于没写）
+C23 多方法且 claim=clean 而无 method_union           -> blocker（逐条边界不构成并集覆盖）
+C23b 多方法但非 clean 而无 method_union              -> warning
 
 证据出处见 docs/102-eval-validity.md。纯标准库、离线自检、无网络依赖。
 
@@ -43,6 +49,7 @@ Usage
   python tools/eval_validity.py --claim protocols/eval.example.json
   python tools/eval_validity.py --claims protocols/eval.example.json   # 含 claims 数组
   python tools/eval_validity.py --claim x.json --json
+  python tools/eval_validity.py --claim x.json --legacy-v020   # 关闭 C20-C23，回退 v0.2.0 行为
   python tools/eval_validity.py --self-test
 """
 import argparse
@@ -52,12 +59,18 @@ import json
 import re
 import sys
 
-VERSION = "v0.2.0"
+VERSION = "v0.3.0"
 
 CONTAM_METHODS = {"exact_hash", "ngram", "embedding", "model_based", "time_split", "none", "unknown"}
 WEAK_METHODS = {"exact_hash", "ngram"}
 CONTAM_CLAIMS = {"clean", "not_detected", "unknown"}
 AUDIT_LEVELS = {"none", "documented", "independent"}
+SEMANTIC_METHODS = {"embedding", "model_based"}
+TOTAL_SOURCES = {"official", "paper", "readme", "estimated", "unknown"}
+WEAK_TOTAL_SOURCES = {"estimated", "unknown"}
+LIMIT_PLACEHOLDERS = {"无", "没有", "无限制", "不适用", "暂无", "none", "n/a", "na",
+                      "null", "nil", "tbd", "unknown", "-", "--", "—"}
+MIN_LIMIT_CHARS = 6
 
 UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
@@ -121,9 +134,30 @@ def _limit_for(c, m, methods):
         return c.get("method_limit")
     return None
 
+_PLACEHOLDERS_LOWER = {x.lower() for x in LIMIT_PLACEHOLDERS}
+_PUNCT = " \t\r\n,\uff0c\u3002.\u3001;\uff1b:\uff1a!\uff01?\uff1f\"'()\uff08\uff09[]\u3010\u3011"
 
-def check(claim):
-    """Return {'verdict','blockers','warns','notes'} for one claim dict."""
+
+def _limit_ok(v):
+    """边界说明必须写出该方法抓不到什么；占位符与短空话不算。
+
+    MIN_LIMIT_CHARS=6 是下限，不是质量线：写六个字的废话仍能通过，见 docs/102 已知缺口。
+    """
+    if _blank(v):
+        return False
+    s = str(v)
+    for ch in _PUNCT:
+        s = s.replace(ch, "")
+    if len(s) < MIN_LIMIT_CHARS:
+        return False
+    return s.lower() not in _PLACEHOLDERS_LOWER
+
+
+def check(claim, strict=True):
+    """Return {'verdict','blockers','warns','notes'} for one claim dict.
+
+    strict=False 关闭 v0.3.0 新增的 C20/C21/C22/C23，仅保留 C1-C19（v0.2.0 行为）。
+    """
     blockers, warns, notes = [], [], []
 
     if not isinstance(claim, dict):
@@ -166,12 +200,28 @@ def check(claim):
         elif det > 0:
             blockers.append("claim=clean but contamination.detected=%s: 与检出数字矛盾" % c.get("detected"))
 
-    # C5: 每一条弱方法都要单独写明抓不到什么
+    # C5/C20/C22: 每条方法都要单独写明抓不到什么；占位符不算边界
     for m in methods:
-        if m in WEAK_METHODS and _blank(_limit_for(c, m, methods)):
+        if m not in WEAK_METHODS and not (strict and m in SEMANTIC_METHODS):
+            continue
+        lim = _limit_for(c, m, methods)
+        if _blank(lim):
+            if m in WEAK_METHODS:
+                blockers.append(
+                    "method=%s requires a limit statement: 该方法对改写/转述/翻译无效，"
+                    "不写边界等于把'没抓到'当成'没有'" % m
+                )
+            else:
+                blockers.append(
+                    "method=%s requires a limit statement: 语义级方法同样有盲区"
+                    "（阈值附近漏检、改写与翻译可绕过、判定模型自身偏差），"
+                    "不写边界无法区分'没抓到'与'没有'" % m
+                )
+        elif strict and not _limit_ok(lim):
             blockers.append(
-                "method=%s requires a limit statement: 该方法对改写/转述/翻译无效，"
-                "不写边界等于把'没抓到'当成'没有'" % m
+                "method=%s limit statement is placeholder-only (%r): "
+                "只写'无'/'无限制'或一句短空话等于没写边界，必须说明该方法抓不到什么"
+                % (m, str(lim))
             )
 
     # C18: 纯字符串级方法不能单独支撑 clean
@@ -181,6 +231,23 @@ def check(claim):
             "字符串级方法不能单独支撑 clean；需补 embedding/model_based，或改为时间保护设计"
             % "+".join(methods)
         )
+
+    # C23: 多方法要说明并集为什么成立 —— 逐条写边界不等于联合覆盖
+    if len(methods) > 1:
+        joint = c.get("method_union")
+        if _limit_ok(joint):
+            notes.append("method_union declared: %s" % joint)
+        elif strict:
+            if clm == "clean":
+                blockers.append(
+                    "claim=clean with multiple methods (%s) but no usable contamination.method_union: "
+                    "各方法盲区可能重叠，逐条边界不构成并集覆盖，必须说明并集为什么成立"
+                    % "+".join(methods)
+                )
+            else:
+                warns.append(
+                    "multiple methods (%s) without method_union: 盲区是否互补未说明" % "+".join(methods)
+                )
 
     # C6/C7: 时间证据
     co = c.get("cutoff") or {}
@@ -241,6 +308,33 @@ def check(claim):
                 )
         elif scanned is not None and scanned == total:
             notes.append("scanned == eval_total (%s): 全量覆盖" % c.get("eval_total"))
+
+    # C21: 总量口径必须有来源 —— 否则「全量覆盖」只是把分母写成了扫描量
+    # 纯时间保护（无检测型方法）的 clean 不依赖扫描覆盖率，分母来源不是承重点，跳过本条
+    detect_methods = [m for m in methods if m not in ("none", "unknown", "time_split")]
+    if total is not None and strict and detect_methods:
+        raw_src = c.get("eval_total_source")
+        src = ("unknown" if _blank(raw_src) else str(raw_src).strip().lower())
+        full = scanned is not None and scanned == total
+        if _blank(raw_src):
+            if clm == "clean" and full:
+                blockers.append(
+                    "claim=clean with scanned==eval_total but no contamination.eval_total_source: "
+                    "全量覆盖结论完全依赖分母口径，总量来源必须写明（official/paper/readme）"
+                )
+            else:
+                warns.append("contamination.eval_total given without eval_total_source: 总量口径不可追溯")
+        elif src not in TOTAL_SOURCES:
+            blockers.append(
+                "contamination.eval_total_source=%s not in %s" % (raw_src, sorted(TOTAL_SOURCES))
+            )
+        elif src in WEAK_TOTAL_SOURCES and clm == "clean":
+            blockers.append(
+                "claim=clean with eval_total_source=%s: 估算或未知的总量不能支撑全量覆盖，"
+                "未扫部分按定义不可知" % src
+            )
+        elif src in WEAK_TOTAL_SOURCES:
+            warns.append("eval_total_source=%s: 总量是估算值，覆盖率只能作参考" % src)
 
     # ---------------- mode 2: validator weakness ----------------
     v = claim.get("validation") or {}
@@ -311,6 +405,7 @@ BASE = {
         "detected": 0,
         "scanned": 1200,
         "eval_total": 1200,
+        "eval_total_source": "official",
         "claim": "clean",
     },
     "validation": {"assertions_per_task": 46, "validator_audit": "independent"},
@@ -357,14 +452,14 @@ def self_test():
         else:
             fail.append(name)
 
-    def v(claim):
-        return check(claim)["verdict"]
+    def v(claim, strict=True):
+        return check(claim, strict=strict)["verdict"]
 
-    def bl(claim, needle):
-        return any(needle in b for b in check(claim)["blockers"])
+    def bl(claim, needle, strict=True):
+        return any(needle in b for b in check(claim, strict=strict)["blockers"])
 
-    def wn(claim, needle):
-        return any(needle in w for w in check(claim)["warns"])
+    def wn(claim, needle, strict=True):
+        return any(needle in w for w in check(claim, strict=strict)["warns"])
 
     # S1 base passes clean
     r = check(BASE)
@@ -390,8 +485,9 @@ def self_test():
            bl(_mut(contamination__method="exact_hash", contamination__method_limit=_DEL), "limit statement"))
     expect("S11 ngram without limit blocked",
            bl(_mut(contamination__method="ngram", contamination__method_limit=_DEL), "limit statement"))
-    # S12 embedding does not require method_limit
-    expect("S12 embedding without limit ok", v(_mut(contamination__method="embedding", contamination__method_limit=_DEL)) == "accepted")
+    # S12 embedding requires method_limit since v0.3.0 (C20); v0.2.0 behaviour is only under --legacy-v020
+    expect("S12 embedding without limit blocked since v0.3.0",
+           bl(_mut(contamination__method="embedding", contamination__method_limit=_DEL), "语义级"))
     # S13 time_split without limit ok
     expect("S13 time_split without limit ok", v(_mut(contamination__method="time_split", contamination__method_limit=_DEL)) == "accepted")
 
@@ -491,7 +587,9 @@ def self_test():
                   contamination__method_limits={"exact_hash": "a", "ngram": "b"}), "string-level"))
     expect("S52 weak plus semantic passes",
            v(_mut(contamination__methods=["exact_hash", "embedding"],
-                  contamination__method_limits={"exact_hash": "a", "embedding": "b"})) == "accepted")
+                  contamination__method_limits={"exact_hash": "只匹配归一化后完全相同的 prompt",
+                                                "embedding": "阈值敏感，近似改写可能漏检"},
+                  contamination__method_union="哈希抓精确重复，嵌入抓近似改写，两者盲区不重叠")) == "accepted")
     expect("S53 time_split alone passes",
            v(_mut(contamination__methods=["time_split"], contamination__method_limit=_DEL)) == "accepted")
     expect("S54 per-method limit missing blocked",
@@ -514,8 +612,55 @@ def self_test():
     expect("S62 scanned without total warns", wn(_mut(contamination__eval_total=_DEL), "覆盖率不可算"))
     expect("S63 zero total blocked", bl(_mut(contamination__eval_total=0), "must be > 0"))
 
+    # --- C20/C22: 语义级方法也要写边界，占位符不算 ---
+    expect("S64 semantic method without limit blocked",
+           bl(_mut(contamination__method="embedding", contamination__method_limit=_DEL), "语义级"))
+    expect("S65 semantic placeholder limit blocked",
+           bl(_mut(contamination__method="embedding", contamination__method_limit="无"), "placeholder-only"))
+    expect("S66 weak placeholder limit blocked",
+           bl(_mut(contamination__method="ngram", contamination__method_limit="n/a"), "placeholder-only"))
+    expect("S67 short limit blocked",
+           bl(_mut(contamination__method="ngram", contamination__method_limit="抓不到"), "placeholder-only"))
+    expect("S68 concrete limit not flagged as placeholder",
+           not bl(_mut(contamination__method="ngram",
+                       contamination__method_limit="只匹配连续 8-gram 片段，改写后失效"), "placeholder-only"))
+    expect("S69 legacy allows semantic without limit",
+           v(_mut(contamination__method="embedding", contamination__method_limit=_DEL), strict=False) == "accepted")
+    expect("S84 legacy ignores placeholder limit",
+           not bl(_mut(contamination__method="ngram", contamination__method_limit="无"),
+                  "placeholder-only", strict=False))
+
+    # --- C21: 总量口径来源 ---
+    expect("S71 clean full coverage without source blocked",
+           bl(_mut(contamination__eval_total_source=_DEL), "eval_total_source"))
+    expect("S72 no source with partial scan warns",
+           wn(_mut(contamination__eval_total_source=_DEL, contamination__scanned=600,
+                  contamination__claim="not_detected"), "eval_total_source"))
+    expect("S73 estimated source blocks clean", bl(_mut(contamination__eval_total_source="estimated"), "估算"))
+    expect("S74 unknown source blocks clean", bl(_mut(contamination__eval_total_source="unknown"), "估算或未知"))
+    expect("S75 estimated source warns when not clean",
+           wn(_mut(contamination__eval_total_source="estimated",
+                  contamination__claim="not_detected"), "估算值"))
+    expect("S76 bad total source enum blocked", bl(_mut(contamination__eval_total_source="vibes"), "not in"))
+    expect("S82 paper source accepted", v(_mut(contamination__eval_total_source="paper")) == "accepted")
+    expect("S83 legacy ignores total source", v(_mut(contamination__eval_total_source=_DEL), strict=False) == "accepted")
+
+    # --- C23: 多方法并集 ---
+    MM = dict(contamination__methods=["exact_hash", "embedding"],
+              contamination__method_limits={"exact_hash": "只匹配归一化后完全相同的 prompt",
+                                            "embedding": "阈值敏感，近似改写可能漏检"})
+    expect("S77 multi-method clean without union blocked", bl(_mut(**MM), "method_union"))
+    expect("S78 multi-method clean with union accepted",
+           v(_mut(contamination__method_union="哈希抓精确重复，嵌入抓近似改写，两者盲区不重叠", **MM)) == "accepted")
+    expect("S79 multi-method not clean without union warns",
+           wn(_mut(contamination__claim="not_detected", **MM), "盲区是否互补"))
+    expect("S80 union placeholder treated as missing",
+           bl(_mut(contamination__method_union="无", **MM), "method_union"))
+    expect("S81 single method needs no union",
+           not any("method_union" in b for b in check(BASE)["blockers"]))
+
     # S46 counters sane
-    expect("S46 assertion count >= 60", ok + len(fail) >= 60)
+    expect("S46 assertion count >= 83", ok + len(fail) >= 83)
 
     total = ok + len(fail)
     print("eval_validity.py %s self-test: %d assertions, %d ok, %d failed" % (VERSION, total, ok, len(fail)))
@@ -545,6 +690,8 @@ def main(argv=None):
     ap.add_argument("--claims", help="path to a JSON file holding a claims array (or single object)")
     ap.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     ap.add_argument("--self-test", action="store_true", help="run offline assertions")
+    ap.add_argument("--legacy-v020", action="store_true",
+                    help="disable C20-C23 (evaluation rules of v0.2.0)")
     ap.add_argument("--version", action="store_true")
     a = ap.parse_args(argv)
 
@@ -575,9 +722,10 @@ def main(argv=None):
     else:
         claims = [data]
 
+    strict = not a.legacy_v020
     results = []
     for cl in claims:
-        res = check(cl)
+        res = check(cl, strict=strict)
         res["id"] = (cl.get("id") if isinstance(cl, dict) else None) or "<no-id>"
         results.append(res)
 
