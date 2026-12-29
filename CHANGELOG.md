@@ -1,5 +1,31 @@
 # CHANGELOG
 
+## 2026-12-30 — 协议索引 v0.5.12 ／ claim_scan v0.8.2
+
+> 协议索引版本（`protocols/protocols.json` 的 `version`），非工具版本。工具版本见各工具头部。
+
+`OBS-002` 从「recorded」进入「fixed」。顺序按上一轮自己定的纪律走：先量增量，再改代码。
+
+**实测。** 同一 13 仓、同一快照跑两版扫描器：
+
+| 版本 | 候选 | 新增 | 相对基线 |
+|---|---|---|---|
+| v0.8.1 基线 | 131 | — | — |
+| 加量级信号，无列过滤 | 192 | 68 | +54.8% |
+| v0.8.2：货币剥离 + 结果列过滤 | 160 | 29 | +22.1% |
+
+第一版超阈值（>50%），原因可定位：68 条新增里 14 条来自 `minilidar-supply-audit/ledger/e1_actions.csv` 的方法列——`sample_plan` 的「3 台/型号」、`test_method` 的 100 klx 氙灯、IP6KX、CISPR 25。不是结论数字，是试验参数。噪音集中在单一列的单一形态，属可结构性消除。
+
+**两条护栏。** 其一，量级匹配前先剥离货币金额，`预算是 500 万元` 仍然不命中——原版靠 `has_money and COMPARE` 挡住预算，量级信号不能把这道护栏拆掉。其二，台账表格只读结果列：`test_method`、`reference_standard`、`source`、`as_of`、`dimension` 以及 `*_est`/`*_plan`/`*_weeks`/`*_status`/`*_band` 结尾的列不参与量级匹配；计划、估算工期、报价区间是计划不是结果。Markdown 正文不设列过滤。
+
+**合入的 29 条新增。** `leo-constellation-audit` +9（3.8 万颗分项与总分、600 万/1000 万用户、5.3 万口径作废）、`surgical-robot-audit` +5（达芬奇装机 9024 台 / 12100 台 STALE）、`minilidar-supply-audit` +4（3 款全 `INSUFFICIENT_EVIDENCE`）、`solid-state-audit` +3（400 Wh/kg、260–480 Wh/kg、2.3 GWh）、其余 5 仓 +8（8 台 High NA EUV、7 万套订单、66 台交付、11 款工具等）。其中 5 条（17.2%）的数字已出现在该仓 `claims.json` 的 `value`/`lower`/`upper`/`from`/`to` 中——不是噪音，是人工登记过的条目现在也能被扫到，正是漏报被修的证据。残余噪音 2 条，均为「金额 + 量级」同时命中的预算行。
+
+**自检从 34 条加到 41 条**，覆盖万颗/千万用户/Wh-per-kg 命中、`signals` 标注、预算不命中、表格计划列不命中、表格结果列仍命中。合入后 `--self-test` 41 条全过。
+
+**这条改动的后果要说清。** 13 仓候选基线从 131 条变成 160 条。此前按 131 条做完的差额复核（`surgical-robot-audit`、`semi-equip-audit`、`hopto-audit`、`medimaging-audit`、`ai-compute-audit`、`solid-state-audit`、`minilidar-supply-audit`、`leo-constellation-audit`）需要按新候选重扫；`leo`（+9）与 `surgical`（+5）新增最多，优先。
+
+`docs/104-numeric-signal-recall-gap.md` 更新至 7230B；`protocols.json` v0.5.12 只在 `OBS-002` 下新增 `resolution` 并改写 `next_trigger`。
+
 ## 2026-12-30 — 协议索引 v0.5.11
 
 > 协议索引版本（`protocols/protocols.json` 的 `version`），非工具版本。
