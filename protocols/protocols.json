@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.8",
+  "version": "v0.5.9",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -488,8 +488,15 @@
         "level_basis_traceable"
       ],
       "why_not_in_protocol": "单案例；守恒检查需猜哪一列是计数，误报风险高于收益；判定粒度不同——六协议是逐条 claim 判定，守恒是表内自洽",
-      "next_trigger": "出现第二个分级分布表时，先落地为 claim_scan 的附加提示，再考虑新 kind",
-      "found_defect": "semi-equip-audit RESULTS.md: R0 标 ×5 但列 6 个编号，标注合计 10 与标题 11 不符"
+      "next_trigger": "出现第二张分级分布表时，先落地为 claim_scan 的附加提示，再考虑新 kind",
+      "found_defect": "semi-equip-audit RESULTS.md: R0 标 ×5 但列 6 个编号，标注合计 10 与标题 11 不符",
+      "second_case_seen": {
+        "repo": "medimaging-audit",
+        "form": "single count (2 cross-caliber violations), not a distribution table",
+        "verdict": "缺口确认存在但形态不足，仍不收进协议",
+        "why_not_checkable": "单条计数没有内部不变量；守恒检查只对分布表有意义"
+      },
+      "also_found": "medimaging-audit 台账原只登记联影 90% 不可比，未登记西门子 70% 口径完整；已补 siemens-70pct-crosscaliber-clean 与 medimaging-crosscaliber-violations-2"
     }
   ]
 }
