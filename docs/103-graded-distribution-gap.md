@@ -1,3 +1,14 @@
+---
+AIGC:
+    Label: "1"
+    ContentProducer: 001191440300708461136T1XGW3
+    ProduceID: 577767eaf11c5fff5aa49c15a3292af0_6ba431f6039711f292fc5254008d8a86
+    ReservedCode1: 2pR9vwgJ97wlCM37exAXmxyBbYk8ouUdtuR0SBlxGjNg6nhaYGA5Msis5tMyVxYWHkwKf7jilpY8sPVvOdR2yobzomnyeUcUyOgdjCU/GiQ0m5W5T8CW5qe208fZmbh0BsBwVBVQ3jDhnnboDo7vOTGN9Osrul+Os+s8iPEI8z5Pw46X9fHHl9K5Yew=
+    ContentPropagator: 001191440300708461136T1XGW3
+    PropagateID: 577767eaf11c5fff5aa49c15a3292af0_6ba431f6039711f292fc5254008d8a86
+    ReservedCode2: 2pR9vwgJ97wlCM37exAXmxyBbYk8ouUdtuR0SBlxGjNg6nhaYGA5Msis5tMyVxYWHkwKf7jilpY8sPVvOdR2yobzomnyeUcUyOgdjCU/GiQ0m5W5T8CW5qe208fZmbh0BsBwVBVQ3jDhnnboDo7vOTGN9Osrul+Os+s8iPEI8z5Pw46X9fHHl9K5Yew=
+---
+
 # 103 分级分布型结论没有对应 kind
 
 ## 现象
@@ -61,3 +72,27 @@
 - 完全不被记录，则「引擎在已知答案上通过」这一事实没有留下痕迹
 
 当前的处置是后者：只写进 `zero_claim_reason` 的说明，不占一条 claim。若将来出现第二个仓也做同类的引擎自检，应考虑给它一个独立字段（例如 `tool_self_check`），而不是塞进业务台账。
+*（内容由AI生成，仅供参考）*
+
+## 第二个案例：清单计数
+
+复核 `medimaging-audit` 的 28 条候选时，补登记了两条被漏掉的结论：
+
+| 新增 claim | 为什么必须登记 |
+|---|---|
+| `siemens-70pct-crosscaliber-clean` | 台账原有 `united-90pct-crosscaliber`（联影 90% 跨口径不可比），却没记 M-04 西门子 70% 声明了对照、口径完整。只记不利判定、不记有利判定，台账本身就是选择性登记 |
+| `medimaging-crosscaliber-violations-2` | 「违规 2 条」是判定结果，此前只存在于正文 |
+
+违规计数这条走 `kind: general`，门禁给 warning（描述性、不构成结论）。这是第二次遇到同一类形态——**计数/清单型结论没有 kind**。
+
+但它与 `semi-equip-audit` 的分级表不同：
+
+| | semi-equip-audit | medimaging-audit |
+|---|---|---|
+| 形态 | 4 个层级 × 各自计数 + 编号列表 | 单条计数（违规 2 条） |
+| 可做的不变量 | 计数守恒、单一归属、级别穷尽 | 只有一个数，无内部约束 |
+| 能否被检查 | 能（纯算术） | 不能（要回到 RESULTS.md 逐条数） |
+
+所以 `next_trigger` 里写的「先落地为 claim_scan 的附加提示」仍不成立：守恒检查只对分布表有意义，对单条计数无处施力。它要的是别的机制——即「正文提到的计数必须出现在台账里」这条覆盖规则，而这属于人工复核，不是算术。
+
+**结论**：第二个案例确认了缺口存在，但形态不足，仍不收进协议。`OBS-001` 的 `next_trigger` 收窄为「出现第二张**分布表**」。
