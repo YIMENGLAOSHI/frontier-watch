@@ -1,5 +1,47 @@
 # CHANGELOG
 
+## 2026-12-29 — 协议索引 v0.5.4
+
+> 协议索引版本（`protocols/protocols.json` 的 `version`），非工具版本。
+
+这一版拆的是「这个基准干净，所以分数可信」这句话。它压掉了三个互不可推的命题：题目进了训练集（训练污染）、题目没泄但校验器判不准（校验器失效）、训练时没见过题但评测中联网搜到了（运行时污染）。
+
+把评测有效性压成一个 `valid` 字段来报，等于允许三者互相顶替。本版新增 `tools/eval_validity.py` v0.1.0，把它们分成三条各自独立的判据。
+
+### 关键反例
+
+一次公开审计：SWE-bench Pro 731 道公开题，自动管线标出 200 道（27.4%）破坏性问题，五名工程师人工复核标出 249 道（34.1%），随后按 30% 左右量级撤回了四个多月前的推荐。**这批题没有泄题。** 坏在隐藏测试要求题面没写的实现细节、题面漏掉测试隐含要求、测试覆盖不足让残缺修复也判通过。模型没背过题，分数照样失真。
+
+另一条：Terminal-Bench 2.1 的 89 道题重写 88 个 prompt 和全部 89 个校验器，断言从平均 9 个提到 46 个，不公开地重测，掉分 Grok 4.5 −11、Kimi K3 −10、GLM-5.2 −9、GLM-5.3 −7。题面没变难，校验器变严了。
+
+### 改了什么
+
+19 条判定，blocker → `unaccepted`，warning → `provisional`：
+
+- `claim=clean` 必须配 `method`（不能是 `none`/`unknown`）、`detected=0`、两个截止日期齐全。缺任一即 blocker。
+- `method` 为 `exact_hash`/`ngram` 时，`method_limit` 必填。这是本版最核心的一条：字符串级方法的天花板是「没抓到」，不是「没有」，四份独立材料指向同一结论。
+- `claim=not_detected` 永久降级为 `provisional`，且 `detected>0` 时直接 blocker——有检出不能叫未检出。
+- `claim=unknown` 必须写 `unknown_reason`，把「没查」和「查过没有」分开。
+- `runtime.tool_access=true` 时 `network_allowed` 与 `retrieval_traced` 均必填，缺任一即 blocker。「没写」在这类声明里最常被读成「没开」。
+- 有 `comparison` 而缺 `prompt_template_hash` → blocker。有实证说评测提示词末尾多一个空格能让分数差好几个点。
+- `canary_guid` 非 UUID → blocker，缺失 → warning；`saturation.known=false` 而缺 `headroom` → warning。
+
+### 没设的线
+
+n 值下限、断言数下限、污染率阈值、headroom 饱和线，全部没设。理由具体：Natural Questions 有 52% 被判污染却几乎不影响分数，BIG-Bench Hard 则是 26–41 分虚高——同一个污染比例对应的影响相差两个数量级，任何单一阈值都会误判。9 个断言与 46 个断言是两个真实基准的实测值，但 9 本身不是「不合格」的界线，它只说明两者不可比。
+
+### 自检 50 条
+
+`python tools/eval_validity.py --self-test`，50 条断言，离线。首跑 46 条中 2 条失败：一条是我断言写错（有 warning 就是 provisional，我却期望 accepted），另一条是真缺陷——空声明被判成 `provisional`，等于让「什么都没写」看起来可用。补了 `unknown_reason` 必填规则，空声明才落到 `unaccepted`。
+
+写示例时又暴露第三个缺口：`detected=12` 却声明 `not_detected`，而当时的规则只对 `clean` 查这个矛盾。补了 C7b。
+
+### 与 STAT-006 的分工
+
+`protocol_check.py` 的 `leak_status` 只有 `answered`/`unknown` 二值，是声明级粗粒度门禁，继续用于 13 仓 claims 逐条过闸。本工具是细粒度展开，不改动 `protocol_check.py` 任何既有行为，13 仓现有 38 条 claim 的门禁结果不受影响。
+
+详见 `docs/102-eval-validity.md`。
+
 ## 2026-12-28 — 协议索引 v0.5.3
 
 > 协议索引版本（`protocols/protocols.json` 的 `version`），非工具版本。
