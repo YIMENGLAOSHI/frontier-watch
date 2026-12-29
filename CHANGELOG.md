@@ -318,6 +318,50 @@ v0.7.0 的 schema 判定要求条目至少两个扁平字段才肯看，而这�
 `garden-simulator` 的 `engine/sim_selftest.py` 从未覆盖 `residual_attribution.py`：分解能算、变点能找，但没人证明它算对。
 已在该仓 SIM-002 扩展里补了 17 条断言，见 `protocols/residual_attribution.md` 第 7 节。
 
+## 2026-12-26 — v0.5.0
+
+补另外三条协议的现场依据。结果是一条实装、一条明确不装、一条定位出真实缺口。
+
+### FA-001 → v2（已实装，落 TOE-SYLVA）
+
+触发事件：某联合声明宣布 comparator 与官方内核均通过，却不公布工具版本与日志；捆绑检查器返回退出码 2，页面注明"不代表证明被拒绝"。
+
+新增四条硬检查：
+
+| 检查 | 判级 |
+|---|---|
+| `checker.version` 含 `4.x`/`latest`/`TBD` 等通配写法 | unaccepted |
+| `checker.exit_codes` 缺失，或非零码无 `meaning` | unaccepted |
+| `coverage.scope` 或 `coverage.out_of_scope` 为空 | unaccepted |
+| `claimed_bit_identical=true` 但 build hash 不足两个或不相等 | unaccepted |
+
+`coverage` 升为必填，**旧记录不补直接 unaccepted**——这次变更本身就是在纠正"已证明但说不清证明范围"，对旧记录放宽等于保留那个状态。
+
+实测：示例仍 `provisional`（statement weaker than intent，符合原设计）；反面样例四条 blocker 全中。
+
+### DATA-003 → 明确不装
+
+检索到三个可执行点（效用与披露风险独立、样本级隐私度量用极值理论、ε 取 1–10），但 `admission_check.py` 已有六件套与三档攻击强度。
+没核对现有 22 项检查就加字段，很可能造出两个名字指同一件事。**暂不实装，先核对。**
+
+### SIM-002 → 定位出真实缺口
+
+三步法的第一步——用边际似然比较候选模型类——当前实现没有。现有 `residual_attribution.py` 只做方差分解 + CUSUM，能回答"误差里有多少不是参数问题"，不能回答"那是哪种结构问题"。
+
+这是实现缺口，不是文档缺口，记为 `known_gap` 而非待办。
+
+### 附带修掉的分叉
+
+`gate.py` 原本各持一套判断逻辑，v2 的四条新检查只进了 `validate_acceptance.py`。分叉的后果是**弱的那一个成为绕过路径**。
+现改为 `gate.py` 直接调用 `validate_acceptance.check`，只保留它独有的锚点注册表交叉校验与 `status.json` 合并。
+实测两工具判决完全一致：示例 `provisional` exit 1 / 0 blocker，反面样例 `unaccepted` exit 2 / 4 blocker。
+
+### 新增文档
+
+`docs/93-cross-protocol-findings.md`：三条协议各自的可抄点、实装决策、以及不装的理由。
+
+---
+
 ## 2026-12-26 — v0.4.3
 
 `claim_scan.py` 打出的位置可能是错的，这一版让它自己知道。
@@ -374,50 +418,6 @@ v0.7.0 的 schema 判定要求条目至少两个扁平字段才肯看，而这�
 ### 传播
 
 13 仓工作流已指向 `frontier-watch@main`，`quant_claim` 对全部生效。11 仓仍是空声明。
-
----
-
-## 2026-12-26 — v0.5.0
-
-补另外三条协议的现场依据。结果是一条实装、一条明确不装、一条定位出真实缺口。
-
-### FA-001 → v2（已实装，落 TOE-SYLVA）
-
-触发事件：某联合声明宣布 comparator 与官方内核均通过，却不公布工具版本与日志；捆绑检查器返回退出码 2，页面注明"不代表证明被拒绝"。
-
-新增四条硬检查：
-
-| 检查 | 判级 |
-|---|---|
-| `checker.version` 含 `4.x`/`latest`/`TBD` 等通配写法 | unaccepted |
-| `checker.exit_codes` 缺失，或非零码无 `meaning` | unaccepted |
-| `coverage.scope` 或 `coverage.out_of_scope` 为空 | unaccepted |
-| `claimed_bit_identical=true` 但 build hash 不足两个或不相等 | unaccepted |
-
-`coverage` 升为必填，**旧记录不补直接 unaccepted**——这次变更本身就是在纠正"已证明但说不清证明范围"，对旧记录放宽等于保留那个状态。
-
-实测：示例仍 `provisional`（statement weaker than intent，符合原设计）；反面样例四条 blocker 全中。
-
-### DATA-003 → 明确不装
-
-检索到三个可执行点（效用与披露风险独立、样本级隐私度量用极值理论、ε 取 1–10），但 `admission_check.py` 已有六件套与三档攻击强度。
-没核对现有 22 项检查就加字段，很可能造出两个名字指同一件事。**暂不实装，先核对。**
-
-### SIM-002 → 定位出真实缺口
-
-三步法的第一步——用边际似然比较候选模型类——当前实现没有。现有 `residual_attribution.py` 只做方差分解 + CUSUM，能回答"误差里有多少不是参数问题"，不能回答"那是哪种结构问题"。
-
-这是实现缺口，不是文档缺口，记为 `known_gap` 而非待办。
-
-### 附带修掉的分叉
-
-`gate.py` 原本各持一套判断逻辑，v2 的四条新检查只进了 `validate_acceptance.py`。分叉的后果是**弱的那一个成为绕过路径**。
-现改为 `gate.py` 直接调用 `validate_acceptance.check`，只保留它独有的锚点注册表交叉校验与 `status.json` 合并。
-实测两工具判决完全一致：示例 `provisional` exit 1 / 0 blocker，反面样例 `unaccepted` exit 2 / 4 blocker。
-
-### 新增文档
-
-`docs/93-cross-protocol-findings.md`：三条协议各自的可抄点、实装决策、以及不装的理由。
 
 ---
 
