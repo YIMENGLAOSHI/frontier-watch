@@ -10,6 +10,7 @@
         "cutoff": { "model_date": "2025-06-30", "eval_date": "2026-02-01" },
         "detected": 0,
         "scanned": 1055,
+        "eval_total": 1055,
         "claim": "clean"
       },
       "validation": { "assertions_per_task": 46, "validator_audit": "independent" },
@@ -39,6 +40,7 @@
         "cutoff": { "model_date": "2025-06-30", "eval_date": "2025-03-01" },
         "detected": 0,
         "scanned": 500,
+        "eval_total": 500,
         "claim": "not_detected"
       },
       "validation": { "assertions_per_task": 9, "validator_audit": "documented" },
