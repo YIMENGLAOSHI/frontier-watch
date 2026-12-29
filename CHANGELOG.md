@@ -1,5 +1,35 @@
 # CHANGELOG
 
+## 2026-12-29 — 协议索引 v0.5.5
+
+> 协议索引版本（`protocols/protocols.json` 的 `version`），非工具版本。
+
+v0.5.4 留下了两个自己文档里点名的缺口：多方法并存未建模、扫描覆盖率不可算。这一版都补上，`eval_validity.py` 从 v0.1.0 升到 v0.2.0。
+
+### 两条新判定
+
+**C18 — 纯字符串级方法不能支撑 `clean`。** v0.1.0 只要求弱方法写边界，问题是边界写了、声明照样能过。现在只要 `claim=clean` 的方法集合全部落在 `exact_hash`/`ngram` 里，直接 blocker。理由不是偏好：既然重述与翻译能绕过字符串级检测，那么只做了字符串级检测的评测集，其「干净」的成立范围被限制在「没被逐字复制」这一种情形，而污染的实际形态包含改写、翻译、合成、蒸馏、多轮混合。结论的适用范围与主张不匹配。
+
+放行 `clean` 的两条路：至少一种语义级方法（`embedding`/`model_based`），或走时间保护（`eval_date > model_date`）。后者不需要检测方法有覆盖力，所以 `time_split` 不在弱方法集合里、也不触发 C18。
+
+**C19 — 扫描量必须对齐总量。** `scanned=100`、`detected=0`、`claim=clean` 看着完整，实际只证明被扫的 100 条里没有原题。评测集若有 1055 题，剩下 955 题状态未知。现在 `scanned < eval_total` 时 `clean` 直接 blocker，`not_detected` 只 warning 并写明「检出率只代表被扫描部分」；`scanned > eval_total` 是数据错误，一律 blocker。
+
+### 多方法建模
+
+`methods`（数组）优先于 `method`（单值），每条弱方法各写一段 `method_limits[方法名]`。旧写法仍可用，单方法时 `method_limit` 照样生效；多方法时不复用单值字段——一处说明覆盖不了两种方法。
+
+### 自检 64 条
+
+自检从 50 条增至 64 条。首跑 3 条失败，全部是断言文本没跟上提示语改动（blocker 文案已从 `method_limit` 改成 `limit statement`），不是逻辑错。其中一条还顺带暴露断言缺前提：`S45` 测空白边界的用例，在 base 方法改成 `embedding` 之后不再触发规则，补上 `method=exact_hash` 才真正测到。
+
+跑示例时还发现示例本身缺 `eval_total`，第一条因此从 accepted 降为 provisional——新规则在自己的示例上先起效了一次。
+
+### 还剩什么
+
+`eval_total` 没有来源校验，分母可随手填；多方法的覆盖是「逐条」而非「联合」，联合漏检率算不出来；语义级方法仍不要求写边界，而这与 C18 存在张力：一旦要求它也写，等于承认任何方法都不足以单独支撑 `clean`，那 `clean` 这个枚举值本身就不该存在。这个取舍留给下一版。
+
+详见 `docs/102-eval-validity.md`。
+
 ## 2026-12-29 — 协议索引 v0.5.4
 
 > 协议索引版本（`protocols/protocols.json` 的 `version`），非工具版本。
