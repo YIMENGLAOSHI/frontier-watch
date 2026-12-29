@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.10",
+  "version": "v0.5.11",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -505,6 +505,24 @@
         "current_handling": "N-16-12 取上界 1.26 加 quote_scope；N-16-11/13 拒登并写入 unregistered_note，完整口径保留在 ledger/data_audit.csv 原位"
       },
       "also_found": "medimaging-audit 台账原只登记联影 90% 不可比，未登记西门子 70% 口径完整；已补 siemens-70pct-crosscaliber-clean 与 medimaging-crosscaliber-violations-2"
+    },
+    {
+      "id": "OBS-002",
+      "title": "数字信号只认百分比与倍数，量级与单位全漏",
+      "doc": "docs/104-numeric-signal-recall-gap.md",
+      "date": "2026-12-30",
+      "status": "recorded",
+      "seen_in": [
+        "leo-constellation-audit/docs/RESULTS.md: Starlink users 600万 / 1000万",
+        "leo-constellation-audit/docs/RESULTS.md: 千帆1.5万+GW1.3万+鸿鹄1万=3.8万颗",
+        "solid-state-audit/docs/审计方法.md: 260-480 Wh/kg, 400 Wh/kg"
+      ],
+      "mechanism": "classify() 入口条件为 has_pct or has_mult or (has_money and COMPARE)；量级单位（万/亿/Wh/kg/颗/款/台）不在任何一路信号里",
+      "evidence": "直接调用 classify()：上述三条文本全部返回 None；同仓带百分号的偏差句全部被扫到",
+      "consequence": "候选清单系统性偏向相对量。leo-constellation-audit 最重要的 wanxing-total-38k（38000 颗）从未出现在候选里，是人工登记的",
+      "why_not_fixed": "加量级信号会全仓重算召回（当前 131 条，增量未知可能数倍）；误报风险高于百分比；VALUE_KEYS/UNIT_KEYS 已有按猜测列清单、合成夹具全过而真实台账未校准的教训",
+      "next_trigger": "下一轮做量级信号增量统计（跑 13 仓，统计新增候选数与重复率）；增量 ≤50% 且重复可控才合入 claim_scan 并补自检断言，否则维持逐仓人工补",
+      "distinct_from": "OBS-001 是装不下（扫到了但没有 kind 能承载非单值形态），OBS-002 是没扫到（连候选都不是）"
     }
   ]
 }
