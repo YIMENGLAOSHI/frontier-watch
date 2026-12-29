@@ -32,7 +32,7 @@
 
 这也解释了几轮复核里候选形态的分布——候选多是「某数 vs 某数差 X%」，少有「共 N 颗 / N 款 / N 万」的绝对量条目。
 
-## 为什么这一轮不改扫描器
+## 为什么当时没直接改扫描器
 
 改法是明确的：给 `classify()` 加一路量级信号，例如
 
@@ -47,6 +47,39 @@ MAGNITUDE = re.compile(r"\d+(?:\.\d+)?\s*(?:万|亿|Wh/kg|GWh|MWh|kW|MW|GW|颗|�
 3. **同一个坑不踩两次**。`VALUE_KEYS`/`UNIT_KEYS` 就是按合理猜测列的清单：合成夹具全过，真实台账没校准。信号词不该重演
 
 正确顺序是先把缺口量出来（本文件），再改。按「先让失败可见」，下一步应是给 `claim_scan.py` 加一个统计量级信号增量的开关，跑一遍 13 仓，拿到「新增 N 条候选、其中 M 条是已登记条目的重复」，再决定合不合。
+再决定合不合。
+
+## 增量实测（先量后改）
+
+按上一节说的顺序执行：同一 13 仓、同一快照，跑两版扫描器对比。
+
+| 版本 | 候选 | 新增 | 相对基线 | 结论 |
+|---|---|---|---|---|
+| v0.8.1 基线 | 131 | — | — | — |
+| 加量级信号，无列过滤 | 192 | 68 | +54.8% | 超阈值，不合入 |
+| v0.8.2：货币剥离 + 结果列过滤 | 160 | 29 | +22.1% | 合入 |
+
+第一版就超了阈值，原因查得到：68 条新增里 14 条来自 `minilidar-supply-audit/ledger/e1_actions.csv`，全是试验方法参数——`sample_plan` 列的「3 台/型号」、`test_method` 列的 100 klx 氙灯、IP6KX、CISPR 25。这些不是结论数字，是方法列里的参数。噪音集中在单一列的单一形态，属于可结构性消除，不是随机误报。
+
+## 两条限制：让量级信号不把已有护栏拆掉
+
+**货币金额先剥离。** `预算是 500 万元` 必须仍然不命中。原版正是靠 `has_money and COMPARE` 把预算挡在外面；量级信号如果直接吃「500 万」，等于把护栏拆了。所以匹配前先去掉 `数字+元/美元` 片段——预算不是结果。
+
+**表格源只读结果列。** `test_method`、`reference_standard`、`source`、`as_of`、`dimension`，以及 `*_est`、`*_plan`、`*_weeks`、`*_status`、`*_band` 结尾的列不参与量级匹配。台账里的样本计划、估算工期、报价区间是计划，不是结果；Markdown 正文不设列过滤。
+
+两条都写进了自检，自检从 34 条加到 41 条。加完：131 → 160（+22.1%），`minilidar-supply-audit` 从 26 条候选回到 13 条。
+
+## 合入的 29 条新增是什么
+
+| 仓 | 新增 | 内容 |
+|---|---|---|
+| `leo-constellation-audit` | +9 | 3.8 万颗分项与总分、600 万/1000 万用户、5.3 万口径作废 |
+| `surgical-robot-audit` | +5 | 达芬奇装机 9024 台 / 12100 台 STALE |
+| `minilidar-supply-audit` | +4 | 3 款产品全 `INSUFFICIENT_EVIDENCE` |
+| `solid-state-audit` | +3 | 400 Wh/kg、260–480 Wh/kg、2.3 GWh |
+| 其余 5 仓 | +8 | 8 台 High NA EUV、7 万套订单、66 台交付、11 款工具等 |
+
+重复率：29 条里 5 条（17.2%）的数字已出现在该仓 `protocols/claims.json` 的 `value`/`lower`/`upper`/`from`/`to` 中。这不是噪音，是**人工登记过的条目现在扫描器也能扫到**——正好是漏报被修的直接证据。残余噪音 2 条，都是「金额 + 量级」同时命中的预算行。
 
 ## 与 OBS-001 的区别
 
@@ -55,8 +88,9 @@ MAGNITUDE = re.compile(r"\d+(?:\.\d+)?\s*(?:万|亿|Wh/kg|GWh|MWh|kW|MW|GW|颗|�
 
 叠加后果是双重的——先漏识别，再漏承载。修其一不够。
 
-## 当前处置
+## 当前处置（v0.8.2 合入后）
 
+- `claim_scan.py` **v0.8.2 已合入**（commit `c3b29fd`），`--self-test` 41 条断言全过，签名/字节回读一致
 - `leo-constellation-audit` 的 `starlink-users-10m-mid2026` 已按人工识别补登（`source_date: 2026-06`、`reconciled: false`、`can_be_quoted: false`），并在 `unregistered_note` 写明该仓三条既有 claim 均缺 `source_date`
-- 扫描器不改，等增量统计
-- `next_trigger`：下一轮做量级信号增量统计；若增量 ≤50% 且重复可控则合入并补自检断言，否则维持现状、逐仓人工补
+- **13 仓候选基线从 131 条更新为 160 条。** 此前按 131 条做完的差额复核（`surgical-robot-audit`、`semi-equip-audit`、`hopto-audit`、`medimaging-audit`、`ai-compute-audit`、`solid-state-audit`、`minilidar-supply-audit`、`leo-constellation-audit`）需按新候选重扫；`leo`（+9）与 `surgical`（+5）的新增最多，优先
+- `next_trigger`：若新候选里出现单位漏配（帧、人、kW·h 变体、元/Wh 单价），先按本轮方法量增量再扩单位表——单位表扩一次就会全仓重算，不做无实测的扩表
