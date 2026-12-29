@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.2",
+  "version": "v0.5.3",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -149,7 +149,7 @@
         "repo": "garden-contamination",
         "path": "tools/admission_check.py",
         "implemented": true,
-        "version": "v0.6.0",
+        "version": "v0.7.0",
         "checks": [
           "tools/admission_check.py",
           "templates/合成数据准入表.md",
@@ -162,7 +162,7 @@
           "sample_level_attack_metric",
           "dp_epsilon_conditional"
         ],
-        "self_test": "python tools/admission_check.py --self-test (65 assertions, offline)",
+        "self_test": "python tools/admission_check.py --self-test (85 assertions, offline)",
         "v0_6_checks": [
           "auc_requires_operating_point",
           "fpr_target_and_tpr_paired",
@@ -174,9 +174,19 @@
         "privacy_evidence": "级别 + 工作点(FPR目标与该处TPR) + 独立非成员集 + 距离指标 + 完整(epsilon,delta) 五项齐备才算样本级证据",
         "sources": [
           "docs/99-data003-privacy-fields.md",
-          "docs/100-zhihu-privacy-metrics.md"
+          "docs/100-zhihu-privacy-metrics.md",
+          "docs/101-zhihu-subgroup-privacy.md"
         ],
-        "backward_compat": "--no-privacy-v2 回退四项 v0.5.0 隐私规则；v0.6.0 工作点规则无回退开关"
+        "backward_compat": "--no-privacy-v2 回退四项 v0.5.0 隐私规则；v0.6.0 工作点规则无回退开关",
+        "v0_7_checks": [
+          "subgroup_scope_declared",
+          "subgroup_none_needs_reason",
+          "subgroup_definition_named",
+          "subgroup_aggregation_conservative",
+          "subgroup_worst_case_numbered",
+          "dp_subgroup_error_reported"
+        ],
+        "subgroup_rule": "汇总隐私证据不能代表稀薄子群：必须声明分组维度、报最差一端（风险型取 max、效用型取 min），DP 下子群相对误差与汇总相对误差分开报；mean 聚合一律 rejected"
       },
       "implemented": true
     },
