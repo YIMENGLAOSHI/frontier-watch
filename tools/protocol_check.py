@@ -8,6 +8,7 @@ assertions. v0.4.0 adds four checks that were previously only prose:
   2. judge correction     - LLM judges have sensitivity/specificity; uncorrected rates are biased
   3. harness pinning      - cross-version/cross-harness comparison needs version + task-set hash
   4. preregistration time - a prereg file committed after the evidence is HARKing, checkable via git
+  5. source date precision - a month-level figure must declare its precision, not leave a digit missing
 
     python tools/protocol_check.py --claims protocols/claims.json [--docs .] [--repo .] [--json]
 
@@ -25,6 +26,9 @@ AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k",
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
 BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
 Z = 1.959963985
+VERSION = "v0.4.3"
+# 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
+DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 
 
 def cp_lower(n, alpha=0.05):
@@ -133,11 +137,41 @@ def check_quant(c, root):
     if quotable is True and not c.get("quote_scope"):
         blockers.append("can_be_quoted=true requires quote_scope (where this number may be used)")
 
-    sd = c.get("source_date")
+    sd, prec = c.get("source_date"), c.get("source_date_precision")
+    prec = None if prec is None else str(prec).strip().lower()
     if not sd:
         warns.append("source_date missing: a figure without a date cannot age")
-    elif not re.match(r"^\d{4}-\d{2}-\d{2}$", str(sd)):
-        warns.append("source_date should be ISO YYYY-MM-DD, got %r" % sd)
+    else:
+        sds = str(sd).strip()
+        if re.match(r"^\d{4}-\d{2}-\d{2}$", sds):
+            have = "day"
+        elif re.match(r"^\d{4}-\d{2}$", sds):
+            have = "month"
+        elif re.match(r"^\d{4}$", sds):
+            have = "year"
+        else:
+            have = None
+        if have is None:
+            warns.append("source_date is not ISO YYYY-MM-DD / YYYY-MM / YYYY, got %r" % sd)
+        elif prec is not None and prec not in DATE_PRECISION:
+            blockers.append("source_date_precision=%r not in %s"
+                            % (c.get("source_date_precision"), DATE_PRECISION))
+        elif prec is None and have != "day":
+            warns.append("source_date=%r is %s-level without source_date_precision: declare the "
+                         "precision instead of leaving a digit missing" % (sd, have))
+        elif prec is not None and DATE_PRECISION[prec] > DATE_PRECISION[have]:
+            blockers.append("source_date=%r is %s-level but source_date_precision=%s: a claim cannot "
+                            "be more precise than the date it cites" % (sd, have, prec))
+        elif prec is not None and DATE_PRECISION[prec] == DATE_PRECISION[have] and have != "day":
+            if not str(c.get("source_date_note") or "").strip():
+                warns.append("source_date_precision=%s without source_date_note: why the finer digits "
+                             "are unknown must be written, otherwise the precision is only a gap" % prec)
+            else:
+                notes.append("source_date %s (%s precision, declared): citable to %s only"
+                             % (sds, prec, prec))
+        elif prec is not None and DATE_PRECISION[prec] < DATE_PRECISION[have]:
+            notes.append("source_date %s declared at %s precision: citation downgraded on purpose"
+                         % (sds, prec))
 
     check_prereg(c, root, blockers, warns, notes)
     return blockers, warns, notes
@@ -356,13 +390,98 @@ def lint_docs(root):
     return hits
 
 
+Q_BASE = {"id": "q-base", "kind": "quant_claim", "evidence": "docs/x.md", "value": 1.0,
+          "unit": "x", "reconciled": True, "deviation_pct": 1.0, "tolerance_pct": 5.0,
+          "can_be_quoted": False, "source_date": "2026-12-01"}
+
+
+class _Drop:
+    def __repr__(self):
+        return "<DROP>"
+
+
+_DROP = _Drop()
+
+
+def self_test():
+    """Offline assertions for the source_date precision matrix (no git, no network)."""
+    ok, fail = 0, []
+
+    def expect(name, cond):
+        nonlocal ok
+        if cond:
+            ok += 1
+        else:
+            fail.append(name)
+
+    def q(**kw):
+        c = dict(Q_BASE)
+        for k, v in kw.items():
+            if v is _DROP:
+                c.pop(k, None)
+            else:
+                c[k] = v
+        return check_quant(c, None)
+
+    def w(res, needle):
+        return any(needle in x for x in res[1])
+
+    def b(res, needle):
+        return any(needle in x for x in res[0])
+
+    def n(res, needle):
+        return any(needle in x for x in res[2])
+
+    expect("S1 day date is silent", not w(q(), "source_date") and not b(q(), "source_date"))
+    expect("S2 month without precision warns",
+           w(q(source_date="2026-12"), "without source_date_precision"))
+    _s3 = q(source_date="2026-12", source_date_precision="month",
+            source_date_note="ledger records the month only")
+    expect("S3 month declared with note is a note",
+           n(_s3, "month precision") and not w(_s3, "source_date") and not b(_s3, "source_date"))
+    expect("S3b month declared blocks no claim",
+           not b(q(source_date="2026-12", source_date_precision="month", source_date_note="ledger month"), "source_date"))
+    expect("S4 month declared without note warns",
+           w(q(source_date="2026-12", source_date_precision="month"), "without source_date_note"))
+    expect("S5 month declared as day blocked",
+           b(q(source_date="2026-12", source_date_precision="day"), "cannot be more precise"))
+    expect("S6 day declared as month is a downgrade note",
+           n(q(source_date="2026-12-01", source_date_precision="month"), "downgraded on purpose"))
+    expect("S7 year declared as day blocked",
+           b(q(source_date="2026", source_date_precision="day"), "cannot be more precise"))
+    _s8 = q(source_date="2026", source_date_precision="year", source_date_note="annual report")
+    expect("S8 year declared with note is a note",
+           n(_s8, "year precision") and not w(_s8, "source_date") and not b(_s8, "source_date"))
+    expect("S9 non-ISO date warns", w(q(source_date="2026/12/01"), "not ISO"))
+    expect("S10 missing date warns", w(q(source_date=_DROP), "source_date missing"))
+    expect("S11 unknown precision enum blocked",
+           b(q(source_date="2026-12", source_date_precision="week"), "not in"))
+    expect("S12 explicit day precision is silent",
+           not w(q(source_date_precision="day"), "source_date") and not n(q(source_date_precision="day"), "precision"))
+    expect("S13 blank note is treated as missing",
+           w(q(source_date="2026-12", source_date_precision="month", source_date_note="   "),
+             "without source_date_note"))
+    expect("S14 assertion count >= 13", ok + len(fail) >= 13)
+
+    print("%s self-test: %d assertions, %d ok, %d failed" % (VERSION, ok + len(fail), ok, len(fail)))
+    for f in fail:
+        print("  [XX] " + f)
+    if not fail:
+        print("selftest: PASS")
+    return 0 if not fail else 1
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--claims", default="protocols/claims.json")
     ap.add_argument("--docs", default=None)
     ap.add_argument("--repo", default=".", help="git root used for preregistration time checks")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--self-test", action="store_true", help="run offline assertions")
     args = ap.parse_args()
+
+    if args.self_test:
+        return self_test()
 
     claims = []
     if os.path.exists(args.claims):
@@ -398,12 +517,16 @@ def main():
         results.append({"id": c.get("id"), "kind": kind, "status": status,
                         "blockers": blockers, "warnings": warns, "notes": notes})
 
+    coarse = [c.get("id") for c in claims
+              if str(c.get("source_date_precision") or "").strip().lower() in ("month", "year")]
+
     lint = lint_docs(args.docs)
     if lint:
         worst = max(worst, 1)
 
-    out = {"protocols": ["EVAL-005", "STAT-006"], "version": "v0.4.2", "n_claims": len(claims),
+    out = {"protocols": ["EVAL-005", "STAT-006"], "version": VERSION, "n_claims": len(claims),
            "results": results,
+           "coarse_source_date_claims": coarse,
            "doc_lint": [{"file": f, "line": l, "phrase": p, "kind": k} for f, l, p, k in lint],
            "verdict": {0: "pass", 1: "pass_with_warnings", 2: "fail"}[worst]}
 
@@ -418,6 +541,9 @@ def main():
                 print("    warning: " + w)
             for nt in r["notes"]:
                 print("    note:    " + nt)
+        if coarse:
+            print("\ncoarse source_date (precision declared, citable coarser than day): %s"
+                  % ", ".join(str(x) for x in coarse))
         if lint:
             print("\ndoc lint (%d):" % len(lint))
             for f, l, p, k in lint:
