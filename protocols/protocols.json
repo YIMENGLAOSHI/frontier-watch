@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.5",
+  "version": "v0.5.6",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -302,18 +302,22 @@
           "saturation_headroom",
           "clean_requires_semantic_method",
           "coverage_matches_eval_total",
-          "multi_method_limits_per_method"
+          "multi_method_limits_per_method",
+          "semantic_method_limit_required",
+          "eval_total_source_required",
+          "limit_placeholder_rejected",
+          "method_union_required"
         ],
         "separates_modes": [
           "training_contamination",
           "validator_weakness",
           "runtime_retrieval"
         ],
-        "self_test": "python tools/eval_validity.py --self-test (64 assertions, offline)",
+        "self_test": "python tools/eval_validity.py --self-test (84 assertions, offline)",
         "sources": [
           "docs/102-eval-validity.md"
         ],
-        "tool_version": "v0.2.0"
+        "tool_version": "v0.3.0"
       },
       "implemented": true
     },
