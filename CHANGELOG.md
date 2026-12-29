@@ -26,7 +26,7 @@ SIM-002 新增 G1。`engine/model_form_uncertainty.py` v0.1.0 对同一数据点
 
 ### 三处自检
 
-`protocol_check.py` 15 条、`admission_check.py` 100 条、`model_form_uncertainty.py` 26 条，全部通过。前两项接入 `selftest.yml`，第三项尚未接入 `engine/sim_selftest.py`，因此 garden-simulator 的 CI 目前不覆盖 G1。
+`protocol_check.py` 15 条、`admission_check.py` 100 条、`model_form_uncertainty.py` 26 条，全部通过。三项都已进 CI：前两项在 `selftest.yml`，第三项单独加一步到 garden-simulator 的 `ci.yml`，与 `sim_selftest.py` 并列执行而不耦合进同一文件——自检失败要指向具体模块，混进一个大文件里只会得到「某处错了」。run 52540570382 第 4 步 success。
 
 ## 2026-12-29 — 协议索引 v0.5.6
 
