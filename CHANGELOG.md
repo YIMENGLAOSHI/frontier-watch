@@ -1,5 +1,33 @@
 # CHANGELOG
 
+## 2026-12-29 — 协议索引 v0.5.7
+
+> 协议索引版本（`protocols/protocols.json` 的 `version`），非工具版本。
+
+三处本地改动此前只有代码、没有断言输出：`protocol_check.py` v0.4.3、`admission_check.py` v0.7.1、SIM-002 模型形式不确定性 G1。这一版把它们跑出证据，补上索引与 CI，并修正两条自己写反的断言。
+
+### 日期精度可以声明，但不能补
+
+`solid-state-audit` 有 4 条 claim 的 `source_date` 只到月（`solid-vs-lfp-cost-gap`、`install-2027-2.3gwh`、`byd-nail-32c`、`byd-yield-90-or-82`），CI 一直报 warning。台账与原始报道都没有日，补日期就是编造，所以走声明而不是补数：`protocol_check.py` v0.4.3 接受 `source_date_precision`（`year`/`month`/`day`）与 `source_date_note`。声明精度只能比日期更粗，不能更细；粗精度缺理由仍是 warning，有理由则从 warning 降为 note，并写明「可引用到月」。同仓另 4 条有精确日（`2026-07-01`、`2026-12-22`、`2026-10-13`、`2026-12-01`），说明台账并非一律记到月，这条规则只解决记录粒度，不改变任何一条的引用条件。
+
+实跑结果：4 条从 warning 转 note，`verdict` 由 `pass_with_warnings` 变为 `pass`。
+
+### 子群一致性是两个数的不等式
+
+`admission_check.py` v0.7.1 在 v0.7.0「必须报最差一端」之上，要求最差值与会汇总值可比：`privacy_risk` 方向最差不低于汇总，`utility` 方向最不高于汇总，矛盾即 blocker；两值相等 warning；只填一个 warning；DP 下子群相对误差低于汇总相对误差 blocker。这是纯不等式不是阈值——代码能发现矛盾，不能发现口径偏移，两个口径不同但方向恰好一致的数字仍会通过。自检 85 → 100 条。
+
+### 模型形式不确定性不设默认容差
+
+SIM-002 新增 G1。`engine/model_form_uncertainty.py` v0.1.0 对同一数据点上多个模型形式的预测取包络：极差超过调用方容差判 `model_form_dominant`，不超过判 `parameter_dominant`，参考值落在包络外判 `form_set_incomplete`，只有单一形式判 `insufficient_forms`。容差必须由调用方给出并附 `tolerance_basis`，缺容差退出码 3——内置默认容差等于替调用方决定物理阈值。`tolerance_basis` 为空只 warning，因为「有数字但没人署名」比「没有数字」轻一档。26 条断言；示例是合成算例，已在文件内标注不构成物理结论。
+
+### 两条断言写反了
+
+`protocol_check.py --self-test` 首跑 2 条失败（`S3`/`S8`）。不是代码错，是断言拿 warnings 探针去查本该进 notes 的信息：已声明精度属于「交代清楚了」，进 notes；未声明才是 warning。改为 notes 探针并补反向断言「不在 warnings、不在 blockers」，15 条全通过。与 `eval_validity.py` 的 `S12` 同类——读代码看不出，跑断言立刻暴露。
+
+### 三处自检
+
+`protocol_check.py` 15 条、`admission_check.py` 100 条、`model_form_uncertainty.py` 26 条，全部通过。前两项接入 `selftest.yml`，第三项尚未接入 `engine/sim_selftest.py`，因此 garden-simulator 的 CI 目前不覆盖 G1。
+
 ## 2026-12-29 — 协议索引 v0.5.6
 
 > 协议索引版本（`protocols/protocols.json` 的 `version`），非工具版本。
