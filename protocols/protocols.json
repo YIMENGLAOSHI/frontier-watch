@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.11",
+  "version": "v0.5.12",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -521,8 +521,27 @@
       "evidence": "直接调用 classify()：上述三条文本全部返回 None；同仓带百分号的偏差句全部被扫到",
       "consequence": "候选清单系统性偏向相对量。leo-constellation-audit 最重要的 wanxing-total-38k（38000 颗）从未出现在候选里，是人工登记的",
       "why_not_fixed": "加量级信号会全仓重算召回（当前 131 条，增量未知可能数倍）；误报风险高于百分比；VALUE_KEYS/UNIT_KEYS 已有按猜测列清单、合成夹具全过而真实台账未校准的教训",
-      "next_trigger": "下一轮做量级信号增量统计（跑 13 仓，统计新增候选数与重复率）；增量 ≤50% 且重复可控才合入 claim_scan 并补自检断言，否则维持逐仓人工补",
-      "distinct_from": "OBS-001 是装不下（扫到了但没有 kind 能承载非单值形态），OBS-002 是没扫到（连候选都不是）"
+      "next_trigger": "若新候选出现单位漏配（帧/人/kW·h 变体/元每 Wh 单价），先按本轮方法量增量再扩单位表；扩表即全仓重算，不做无实测的扩表",
+      "distinct_from": "OBS-001 是装不下（扫到了但没有 kind 能承载非单值形态），OBS-002 是没扫到（连候选都不是）",
+      "resolution": {
+        "fixed_in": "tools/claim_scan.py v0.8.2 (commit c3b29fd)",
+        "measured": {
+          "repos": 13,
+          "baseline_candidates": 131,
+          "unfiltered_magnitude": 192,
+          "shipped": 160,
+          "new_candidates": 29,
+          "delta_pct": 22.1,
+          "already_registered_pct": 17.2
+        },
+        "guards_added": [
+          "strip currency amounts before the magnitude match, so budgets stay out",
+          "ledger tables: skip test_method/reference_standard/source/as_of/dimension and *_est/_plan/_weeks/_status/_band columns"
+        ],
+        "self_test_assertions": 41,
+        "remaining_noise": "2 条，均为「金额 + 量级」同时命中的预算行",
+        "follow_up": "13 仓候选基线由 131 条更新为 160 条；leo-constellation-audit(+9) 与 surgical-robot-audit(+5) 需按新候选重扫"
+      }
     }
   ]
 }
