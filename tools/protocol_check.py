@@ -9,6 +9,9 @@ assertions. v0.4.0 adds four checks that were previously only prose:
   3. harness pinning      - cross-version/cross-harness comparison needs version + task-set hash
   4. preregistration time - a prereg file committed after the evidence is HARKing, checkable via git
   5. source date precision - a month-level figure must declare its precision, not leave a digit missing
+  6. stat_report arithmetic - v0.4.5 checks the places a report contradicts itself: a CI excluding
+     its own point estimate, p outside [0,1], df not following from the design, an effect below the
+     declared MDE reported as the significant one, an i.i.d. standard error on clustered data
 
     python tools/protocol_check.py --claims protocols/claims.json [--docs .] [--repo .] [--json]
 
@@ -26,7 +29,7 @@ AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k",
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
 BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
 Z = 1.959963985
-VERSION = "v0.4.4"
+VERSION = "v0.4.5"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 FORM_ENDPOINTS = {"range": ("lower", "upper"), "pair": ("from", "to")}
@@ -383,6 +386,7 @@ def check_agent(c, root):
 
 def check_stat(c, root):
     blockers, warns, notes = [], [], []
+    check_stat_report(c, blockers, warns, notes)
     missing = [k for k in STAT_REQUIRED if k not in c]
     if missing:
         return ["missing: " + ", ".join(missing)], warns, notes
@@ -436,6 +440,178 @@ def check_stat(c, root):
 
     check_prereg(c, root, blockers, warns, notes)
     return blockers, warns, notes
+
+
+# ---------------------------------------------------------------- stat_report
+
+SE_METHODS_CLUSTER = ("cluster_robust", "cluster_bootstrap")
+SE_METHODS_NAIVE = ("iid", "naive", "none", "independent", "homoskedastic")
+MIN_CI_METHOD_CHARS = 4
+ARITH_TOL = 1e-6
+
+
+def _num(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _fmt(x):
+    return "%d" % x if abs(x - round(x)) < 1e-9 else "%.6g" % x
+
+
+def _point_of(c, rep):
+    for src in (rep, c):
+        for k in ("point", "point_estimate", "value"):
+            v = src.get(k)
+            if _num(v):
+                return v
+    return None
+
+
+def check_stat_report(c, blockers, warns, notes):
+    """Arithmetic inside one reported statistical result.
+
+    None of this judges whether a study is right. These are the places where the report
+    is wrong on its own terms:
+      SR1 a confidence interval that excludes its own point estimate
+      SR2/3 an interval level that contradicts the declared alpha, or a nameless interval
+      SR4 a p-value outside [0, 1]
+      SR5 an i.i.d. standard error on clustered data (understates it, inflates significance)
+      SR6 degrees of freedom that do not follow from the declared design
+      SR7 an effect below the declared MDE, reported as the significant one
+      SR8 Bonferroni is arithmetic: alpha/n_tests is recomputable, so recompute it
+    """
+    rep = c.get("stat_report")
+    if not rep:
+        return
+    if not isinstance(rep, dict):
+        blockers.append("stat_report must be an object")
+        return
+
+    alpha = rep.get("alpha")
+    if alpha is not None:
+        if not (_num(alpha) and 0.0 < alpha < 1.0):
+            blockers.append("stat_report.alpha=%r outside (0,1)" % (alpha,))
+            alpha = None
+
+    ci = rep.get("ci") or {}
+    point = _point_of(c, rep)
+    test = rep.get("test") or {}
+    design = rep.get("design") or {}
+
+    if ci:
+        lo, hi = ci.get("lower"), ci.get("upper")
+        if not (_num(lo) and _num(hi)):
+            blockers.append("stat_report.ci without numeric lower/upper: interval cannot be checked")
+        else:
+            if lo > hi:
+                blockers.append("stat_report.ci lower %s > upper %s" % (_fmt(lo), _fmt(hi)))
+            elif point is None:
+                warns.append("stat_report.ci without a point estimate: interval not checkable against it")
+            elif not (lo - ARITH_TOL <= point <= hi + ARITH_TOL):
+                blockers.append("stat_report.ci [%s, %s] excludes its own point estimate %s: "
+                                "the interval and the estimate describe different quantities"
+                                % (_fmt(lo), _fmt(hi), _fmt(point)))
+        method = (ci.get("method") or "").strip()
+        if len(method) < MIN_CI_METHOD_CHARS:
+            blockers.append("stat_report.ci.method missing or too short (%r): an interval without a "
+                            "method is not reproducible" % method)
+        level = ci.get("level")
+        if level is not None:
+            if not (_num(level) and 0.0 < level < 1.0):
+                blockers.append("stat_report.ci.level=%r outside (0,1)" % (level,))
+            elif alpha is not None and abs((1.0 - alpha) - level) > ARITH_TOL:
+                blockers.append("stat_report.ci.level %.6g contradicts alpha %.6g (1-alpha = %.6g)"
+                                % (level, alpha, 1.0 - alpha))
+
+        clusters = ci.get("clusters")
+        if clusters is None:
+            clusters = design.get("cluster_key")
+        se_method = (ci.get("se_method") or "").strip().lower()
+        if clusters is not None:
+            if not se_method or se_method in SE_METHODS_NAIVE:
+                blockers.append("clustered data (%r) with se_method=%r: an i.i.d. standard error "
+                                "understates it, use cluster_robust or cluster_bootstrap"
+                                % (clusters, se_method or "absent"))
+            elif se_method not in SE_METHODS_CLUSTER:
+                warns.append("clustered data with unrecognised se_method=%r" % se_method)
+
+    p = test.get("p_value")
+    if p is not None:
+        if not _num(p):
+            blockers.append("stat_report.test.p_value is not numeric: %r" % (p,))
+        elif p < 0.0 or p > 1.0:
+            blockers.append("stat_report.test.p_value=%s outside [0,1]: arithmetic impossibility"
+                            % _fmt(p))
+
+    df = test.get("df")
+    if _num(df):
+        dtype = (design.get("type") or "").strip().lower()
+        n = design.get("n")
+        groups = design.get("groups")
+        cov = design.get("covariates")
+        expect_df = None
+        if dtype in ("two_sample", "two-sample", "independent"):
+            n1, n2 = design.get("n1"), design.get("n2")
+            if _num(n1) and _num(n2):
+                expect_df = n1 + n2 - 2
+        elif dtype in ("paired", "paired_sample"):
+            if _num(n):
+                expect_df = n - 1
+        elif dtype in ("one_way_anova", "anova"):
+            if _num(n) and _num(groups):
+                expect_df = n - groups
+        elif dtype == "ancova":
+            if _num(n) and _num(groups):
+                expect_df = n - groups - (cov if _num(cov) else 1)
+        elif dtype in ("regression", "ols"):
+            preds = design.get("predictors")
+            if _num(n) and _num(preds):
+                expect_df = n - preds - 1
+
+        if expect_df is None:
+            if not dtype:
+                warns.append("stat_report.test.df=%s without design.type: df cannot be recomputed"
+                             % _fmt(df))
+            else:
+                warns.append("stat_report.test.df=%s but design.type=%r lacks the counts to "
+                             "recompute it" % (_fmt(df), dtype))
+        elif abs(df - expect_df) > ARITH_TOL:
+            blockers.append("design.type=%s implies df=%s, report claims df=%s: degrees of freedom "
+                            "do not follow from the design"
+                            % (dtype, _fmt(expect_df), _fmt(df)))
+        else:
+            notes.append("df=%s recomputed from design.type=%s" % (_fmt(df), dtype))
+
+    mde = rep.get("mde_abs")
+    if _num(mde) and _num(point) and _num(p) and alpha is not None:
+        if abs(point) < mde and p < alpha:
+            blockers.append("|effect|=%s is below mde_abs=%s yet p=%s < alpha=%s: the test cannot "
+                            "resolve an effect this small, so the significance is not about it"
+                            % (_fmt(abs(point)), _fmt(mde), _fmt(p), _fmt(alpha)))
+        elif abs(point) >= mde and p >= alpha:
+            warns.append("|effect|=%s exceeds mde_abs=%s but p=%s is not significant: check power "
+                         "before concluding" % (_fmt(abs(point)), _fmt(mde), _fmt(p)))
+
+    if alpha is not None:
+        mult = rep.get("multiplicity") or c.get("multiplicity") or {}
+        method = (mult.get("method") or "none").lower()
+        n_tests = mult.get("n_tests")
+        adj = mult.get("alpha_adjusted")
+        if method == "bonferroni":
+            if not _num(n_tests) or n_tests < 1:
+                warns.append("multiplicity.method=bonferroni without n_tests: adjusted alpha not "
+                             "checkable")
+            else:
+                expect = alpha / n_tests
+                if _num(adj):
+                    if abs(adj - expect) > max(1e-9, 1e-3 * expect):
+                        blockers.append("alpha_adjusted=%s but alpha/n_tests=%s"
+                                        % (_fmt(adj), _fmt(expect)))
+                    else:
+                        notes.append("bonferroni alpha_adjusted=%s matches alpha/n_tests"
+                                     % _fmt(adj))
+                else:
+                    warns.append("multiplicity.method=bonferroni without alpha_adjusted")
 
 
 def lint_docs(root):
@@ -601,7 +777,92 @@ def self_test():
            not w(q(form="pair", **{"from": 1.45, "to": 1.18}, value=1.18, unit="PUE",
                    delta_pct=18.6, delta_formula="(from-to)/from", delta_metric="PUE"),
                  "does not appear in unit"))
-    expect("S28 assertion count >= 30", ok + len(fail) >= 30)
+    def sr(rep, extra=None):
+        c = dict(Q_BASE)
+        c["stat_report"] = rep
+        if extra:
+            c.update(extra)
+        bl, wr, nt = [], [], []
+        check_stat_report(c, bl, wr, nt)
+        return bl, wr, nt
+
+    GOOD_REP = {"alpha": 0.05, "point": 2.6,
+                "ci": {"method": "paired bootstrap", "level": 0.95, "lower": 1.1, "upper": 4.0},
+                "test": {"name": "McNemar", "p_value": 0.03}}
+
+    expect("S32 stat_report clean is silent", not b(sr(GOOD_REP), "") and not w(sr(GOOD_REP), ""))
+    expect("S33 interval excluding its own point estimate blocks",
+           b(sr({**GOOD_REP, "ci": {**GOOD_REP["ci"], "lower": 3.0, "upper": 4.0}}),
+             "excludes its own point estimate"))
+    expect("S34 inverted interval blocks",
+           b(sr({**GOOD_REP, "ci": {"method": "bootstrap", "lower": 4.0, "upper": 1.0}}),
+             "> upper"))
+    expect("S35 level contradicting alpha blocks",
+           b(sr({**GOOD_REP, "alpha": 0.05,
+                 "ci": {**GOOD_REP["ci"], "level": 0.90}}), "contradicts alpha"))
+    expect("S36 nameless interval blocks",
+           b(sr({**GOOD_REP, "ci": {**GOOD_REP["ci"], "method": "CI"}}), "not reproducible"))
+    expect("S37 p above 1 blocks",
+           b(sr({**GOOD_REP, "test": {"name": "t", "p_value": 2.93}}), "outside [0,1]"))
+    expect("S38 negative p blocks",
+           b(sr({**GOOD_REP, "test": {"name": "t", "p_value": -0.1}}), "outside [0,1]"))
+    expect("S39 ancova df matches n-groups-covariates",
+           not b(sr({**GOOD_REP, "test": {"p_value": 0.03, "df": 116},
+                     "design": {"type": "ancova", "n": 120, "groups": 3, "covariates": 1}}),
+                 "degrees of freedom"))
+    expect("S40 ancova df off by one blocks",
+           b(sr({**GOOD_REP, "test": {"p_value": 0.03, "df": 117},
+                 "design": {"type": "ancova", "n": 120, "groups": 3, "covariates": 1}}),
+             "degrees of freedom"))
+    expect("S41 paired df is n-1",
+           not b(sr({**GOOD_REP, "test": {"p_value": 0.03, "df": 14},
+                     "design": {"type": "paired", "n": 15}}), "degrees of freedom"))
+    expect("S42 paired df n blocks",
+           b(sr({**GOOD_REP, "test": {"p_value": 0.03, "df": 15},
+                 "design": {"type": "paired", "n": 15}}), "degrees of freedom"))
+    expect("S43 two_sample df is n1+n2-2",
+           not b(sr({**GOOD_REP, "test": {"p_value": 0.03, "df": 16},
+                     "design": {"type": "two_sample", "n1": 10, "n2": 8}}), "degrees of freedom"))
+    expect("S44 one-way anova df is n-groups",
+           not b(sr({**GOOD_REP, "test": {"p_value": 0.03, "df": 27},
+                     "design": {"type": "one_way_anova", "n": 30, "groups": 3}}),
+                 "degrees of freedom"))
+    expect("S45 df without design.type only warns",
+           w(sr({**GOOD_REP, "test": {"p_value": 0.03, "df": 27}}), "without design.type")
+           and not b(sr({**GOOD_REP, "test": {"p_value": 0.03, "df": 27}}), "degrees of freedom"))
+    expect("S46 clustered data with iid standard error blocks",
+           b(sr({**GOOD_REP, "ci": {**GOOD_REP["ci"], "clusters": 42, "se_method": "iid"}}),
+             "understates it"))
+    expect("S47 clustered data with absent se_method blocks",
+           b(sr({**GOOD_REP, "design": {"cluster_key": "repo"}}), "understates it"))
+    expect("S48 cluster bootstrap passes",
+           not b(sr({**GOOD_REP, "ci": {**GOOD_REP["ci"], "clusters": 42,
+                                        "se_method": "cluster_bootstrap"}}), "understates it"))
+    expect("S49 effect below MDE reported significant blocks",
+           b(sr({**GOOD_REP, "point": 0.004, "mde_abs": 0.01,
+                 "ci": {**GOOD_REP["ci"], "lower": 0.001, "upper": 0.008}}), "below mde_abs"))
+    expect("S50 effect above MDE not significant warns",
+           w(sr({**GOOD_REP, "point": 0.05, "mde_abs": 0.01, "test": {"p_value": 0.5},
+                 "ci": {**GOOD_REP["ci"], "lower": 0.01, "upper": 0.09}}), "check power"))
+    expect("S51 bonferroni alpha_adjusted matches alpha/n_tests",
+           not b(sr({**GOOD_REP, "alpha": 0.05,
+                     "multiplicity": {"method": "bonferroni", "n_tests": 10,
+                                      "alpha_adjusted": 0.005}}), "alpha/n_tests"))
+    expect("S52 bonferroni alpha_adjusted wrong blocks",
+           b(sr({**GOOD_REP, "alpha": 0.05,
+                 "multiplicity": {"method": "bonferroni", "n_tests": 10,
+                                  "alpha_adjusted": 0.01}}), "alpha/n_tests"))
+    expect("S53 bonferroni without alpha_adjusted warns",
+           w(sr({**GOOD_REP, "alpha": 0.05,
+                 "multiplicity": {"method": "bonferroni", "n_tests": 10}}), "without alpha_adjusted"))
+    expect("S54 absent stat_report is silent", sr(None) == ([], [], []))
+    expect("S55 non-object stat_report blocks",
+           b(sr("CI 1.1-4.0"), "must be an object"))
+    expect("S56 alpha outside (0,1) blocks",
+           b(sr({**GOOD_REP, "alpha": 1.5}), "outside (0,1)"))
+    expect("S57 interval without numeric bounds blocks",
+           b(sr({**GOOD_REP, "ci": {"method": "bootstrap", "lower": "1.1"}}), "numeric lower/upper"))
+    expect("S28 assertion count >= 50", ok + len(fail) >= 50)
 
     print("%s self-test: %d assertions, %d ok, %d failed" % (VERSION, ok + len(fail), ok, len(fail)))
     for f in fail:
