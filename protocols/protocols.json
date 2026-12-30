@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.22",
+  "version": "v0.5.23",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -406,7 +406,7 @@
           "unreported_tests",
           "budget_price_date"
         ],
-        "tool_version": "v0.4.10",
+        "tool_version": "v0.4.11",
         "v0_5_checks": [
           "ci_contains_point_estimate",
           "ci_level_vs_alpha",
@@ -486,6 +486,23 @@
           "verdict": "pass_with_warnings（新增 1 条 warning）",
           "second_real": "medimaging-audit cm1-j1b-exceeds-threshold 用 unknown_reason：原文未说明 60 例是否 60 次独立噪声实现，不猜 n_units=60；新增常驻 warning",
           "doc": "docs/111-independence-sensitivity.md"
+        },
+        "v0_10_checks": [
+          "paired_interval_reference_exists",
+          "paired_interval_widenable",
+          "paired_interval_crossing_rho",
+          "paired_interval_already_overlapping"
+        ],
+        "v0_10_doc": "docs/112-paired-interval-crossing.md",
+        "v0_10_note": "IC5 不再从区间反解 z（quant_claim 无 p 值），改用台账自己就在用的判据：两组区间不重叠。两区间半宽各乘 sqrt(deff(rho))，二分求相切点 rho*。中点取区间中点而非 value——value 可能是补数（maps_to_value=complement），混用会把一侧放到 100-rate 的位置。两侧各需自己的 m_bar（compare.self_*/other_*），检验用的合并 m_bar 不能拿来算区间膨胀",
+        "v0_10_first_real": {
+          "repo": "materials-ria-audit",
+          "claim": "laundering-random-98.6 对 laundering-control-94.4",
+          "reading": "随机 7/487 CI 0.7-2.9%（中点 1.80）对对照 81/1455 CI 4.5-6.9%（中点 5.70）：rho*=0.0475，而同一批数据的 z 检验临界 rho 是 0.0830 —— 区间不重叠判据早死近一倍",
+          "why": "对照集 m_bar=72.75（20 篇 1455 条）压倒本侧 m_bar=13.16（37 篇 487 条），膨胀主要由对侧推动",
+          "verdict": "laundering-random-98.6 由 supported 变 supported_with_warnings；整卷 verdict 不变",
+          "probes": "P2 引用缺失 claim -> blocker；P3 本侧一引用一篇 -> rho* 升到 0.0619；P4 icc_low=0.01 -> 变 note；P5 删 compare -> 回 supported",
+          "doc": "docs/112-paired-interval-crossing.md"
         }
       },
       "implemented": true
@@ -548,7 +565,7 @@
       "tools/repro_bounds.py",
       "tools/passk_interval.py"
     ],
-    "version": "v0.4.10"
+    "version": "v0.4.11"
   },
   "claim_kinds": {
     "agent_eval": "EVAL-005",
@@ -856,6 +873,21 @@
         ],
         "self_test": "95 -> 105 assertions, 105 ok",
         "regression": "13 repos / 55 claims: 零差异"
+      },
+      "paired_interval_resolved": {
+        "field": "independence.compare（claim_id + self_units/self_obs + other_units/other_obs）",
+        "what_it_does": "不算簇稳健区间，只回答「用区间不重叠判断显著，在多大的簇内相关下失效」",
+        "formula": "reach(rho)=sum(h_i*sqrt(1+(mbar_i-1)rho))；二分求 reach(rho)>=|c1-c2|",
+        "first_real": "materials random-98.6 vs control-94.4 -> rho*=0.0475，同数据 z 检验 0.0830",
+        "not_resolved": "P5 探针：删掉 compare 即回 supported —— 与 SR13 同源，声明式规则不消灭「沉默优于老实声明」",
+        "limits": [
+          "两侧共用一个 rho，不能表达两组不同的簇内相关",
+          "比例场景分母含大量零事件，m_bar 被放大，deff 仍是标准近似",
+          "中点取区间中点以避开 complement 坑，但不用于点估计复算",
+          "form=range 的配对只在自检覆盖，真实台账无实例"
+        ],
+        "self_test": "105 -> 117 assertions, 117 ok",
+        "regression": "13 repos / 57 claims: 仅新声明那条变化，其余 56 条零差异"
       }
     },
     {
