@@ -23,6 +23,10 @@ assertions. v0.4.0 adds four checks that were previously only prose:
      criterion Y -- and it was the only place where a p-value was quoted with no way to check it.
      An exact binomial p is recomputable; a normal approximation must not be labelled exact
      (60/60 against p0=0.90 is p=0.001797 exact, p=0.004912 approximated -- a factor of 2.7)
+ 10. graded distribution - v0.4.9 makes a level table arithmetic (D1-D6): the declared count of
+     each level, the ids listed under it, the total and the universe have to agree with each
+     other. A ledger may acknowledge a known inconsistency, but only by naming which checks it
+     expects to fail -- otherwise the acknowledgement would be a blanket exemption
 
     python tools/protocol_check.py --claims protocols/claims.json [--docs .] [--repo .] [--json]
 
@@ -40,7 +44,7 @@ AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k",
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
 BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
 Z = 1.959963985
-VERSION = "v0.4.8"
+VERSION = "v0.4.9"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 FORM_ENDPOINTS = {"range": ("lower", "upper"), "pair": ("from", "to")}
@@ -737,6 +741,161 @@ def check_threshold_test(c, blockers, warns, notes):
                      "approximation (the exact value here is %s)" % ("%.6g" % p_exact))
 
 
+# -------------------------------------------------- graded distribution (D1-D6)
+
+DIST_CODES = ("D1", "D2", "D3", "D4", "D5", "D6")
+
+
+def check_distribution(c, blockers, warns, notes):
+    """A level table is arithmetic: counts, ids, total and universe must agree.
+
+    Shape (from semi-equip-audit docs/RESULTS.md §2):
+
+        | R0 x5 | S-02/03/05/07/08/09 中的 6 条 ... |
+
+    The row says 5 and lists 6 ids, and the four rows add up to 10 while the section
+    heading says 11. None of that needs a domain opinion -- it is counting.
+
+      D1 each level's declared count equals the number of ids listed under it
+      D2 the sum of declared counts equals the declared denominator
+      D3 the sum of listed ids equals the declared denominator
+      D4 no id appears under two levels
+      D5 no level name appears twice
+      D6 if a universe is declared, the listed ids are exactly that set (no gap, no extra)
+
+    D2 and D3 are deliberately separate: a table can add up by ids while its counts do not
+    add up (that is exactly the semi-equip case, 6+3+1+1=11 against 5+3+1+1=10).
+    """
+    dist = c.get("distribution")
+    if dist is None:
+        return
+    if not isinstance(dist, dict):
+        blockers.append("distribution must be an object")
+        return
+
+    den = dist.get("denominator")
+    if not (_num(den) and den > 0 and abs(den - round(den)) < 1e-9):
+        blockers.append("distribution.denominator=%r: the declared total must be a positive integer"
+                        % (den,))
+        return
+    den = int(round(den))
+    if not dist.get("denominator_source"):
+        warns.append("distribution.denominator given without denominator_source: the total cannot "
+                     "be traced back to a line")
+
+    levels = dist.get("levels")
+    if not (isinstance(levels, list) and levels):
+        blockers.append("distribution.levels must be a non-empty list")
+        return
+
+    violations = []          # (code, message)
+
+    seen_levels = {}
+    seen_ids = {}
+    sum_count = 0
+    sum_ids = 0
+    parsed = []
+    for idx, lv in enumerate(levels):
+        if not isinstance(lv, dict):
+            blockers.append("distribution.levels[%d] must be an object" % idx)
+            return
+        name = str(lv.get("level") or "").strip()
+        if not name:
+            blockers.append("distribution.levels[%d] without a level name" % idx)
+            return
+        cnt = lv.get("count")
+        ids = lv.get("ids")
+        if not (_num(cnt) and cnt >= 0 and abs(cnt - round(cnt)) < 1e-9):
+            blockers.append("distribution.levels[%d].count=%r: a level count must be a "
+                            "non-negative integer" % (idx, cnt))
+            return
+        if not (isinstance(ids, list) and all(isinstance(x, str) and x.strip() for x in ids)):
+            blockers.append("distribution.levels[%d].ids must be a list of non-empty strings; "
+                            "a count with no ids cannot be checked against anything" % idx)
+            return
+        cnt = int(round(cnt))
+        ids = [x.strip() for x in ids]
+        parsed.append((name, cnt, ids, lv.get("source_line")))
+        sum_count += cnt
+        sum_ids += len(ids)
+        if name in seen_levels:
+            violations.append(("D5", "level name %r appears twice (levels %d and %d)"
+                               % (name, seen_levels[name], idx)))
+        else:
+            seen_levels[name] = idx
+        if cnt != len(ids):
+            violations.append(("D1", "level %s declares %d but lists %d ids (%s)"
+                               % (name, cnt, len(ids), ", ".join(ids))))
+        for x in ids:
+            if x in seen_ids:
+                violations.append(("D4", "id %s appears under both %s and %s"
+                                   % (x, seen_ids[x], name)))
+            else:
+                seen_ids[x] = name
+
+    if sum_count != den:
+        violations.append(("D2", "declared counts add up to %d but the denominator is %d "
+                           "(%s)" % (sum_count, den,
+                                     " + ".join("%d" % p[1] for p in parsed))))
+    if sum_ids != den:
+        violations.append(("D3", "listed ids add up to %d but the denominator is %d"
+                           % (sum_ids, den)))
+
+    universe = dist.get("universe")
+    if universe is not None:
+        if not (isinstance(universe, list) and all(isinstance(x, str) and x.strip() for x in universe)):
+            blockers.append("distribution.universe must be a list of non-empty strings")
+        else:
+            uni = set(x.strip() for x in universe)
+            listed = set(seen_ids)
+            gap, extra = sorted(uni - listed), sorted(listed - uni)
+            if gap:
+                violations.append(("D6", "universe members missing from every level: %s"
+                                   % ", ".join(gap)))
+            if extra:
+                violations.append(("D6", "ids listed but not in the declared universe: %s"
+                                   % ", ".join(extra)))
+            if not gap and not extra and not dist.get("universe_source"):
+                warns.append("distribution.universe matches the levels but has no "
+                             "universe_source: the set itself is self-declared")
+
+    codes = sorted(set(v[0] for v in violations))
+    ack = dist.get("known_inconsistency")
+    if ack:
+        if not isinstance(ack, dict):
+            blockers.append("distribution.known_inconsistency must be an object")
+            ack = None
+    if ack is not None and violations:
+        expects = ack.get("expects")
+        if not (isinstance(expects, list) and expects):
+            blockers.append("distribution.known_inconsistency without expects: an acknowledgement "
+                            "must name which checks it fails, or it is a blanket exemption")
+            expects = []
+        exp = set(str(x).strip().upper() for x in expects)
+        for code, msg in violations:
+            if code in exp:
+                warns.append("acknowledged %s: %s" % (code, msg))
+            else:
+                blockers.append("%s: %s (not covered by known_inconsistency.expects)" % (code, msg))
+        if not ack.get("reason"):
+            warns.append("distribution.known_inconsistency without reason")
+        notes.append("distribution acknowledged as inconsistent: %d check(s) failed as declared "
+                     "(%s)" % (len(codes), ", ".join(codes)))
+        return
+    if ack is not None and not violations:
+        warns.append("distribution.known_inconsistency declares an inconsistency but every check "
+                     "passes: stale acknowledgement, remove it")
+        notes.append("distribution %d levels, %d ids, denominator %d, universe consistent"
+                     % (len(parsed), sum_ids, den))
+        return
+
+    for code, msg in violations:
+        blockers.append("%s: %s" % (code, msg))
+    if not violations:
+        notes.append("distribution %d levels, %d ids, denominator %d, all consistent"
+                     % (len(parsed), sum_ids, den))
+
+
 def check_stat_report(c, blockers, warns, notes):
     """Arithmetic inside one reported statistical result.
 
@@ -1217,7 +1376,58 @@ def self_test():
     expect("S81 p-value without a method only warns",
            w(sr({**T_BASE, "test": {"p0": 0.9, "k": 60, "n": 60, "p_value": 0.001797}}),
              "without test.method"))
-    expect("S28 assertion count >= 81", ok + len(fail) >= 81)
+    def dt(dist):
+        c = dict(Q_BASE)
+        if dist is not None:
+            c["distribution"] = dist
+        bl, wr, nt = [], [], []
+        check_distribution(c, bl, wr, nt)
+        return bl, wr, nt
+
+    D_GOOD = {"denominator": 3, "denominator_source": "docs/x.md §2 (3 条)",
+              "universe": ["A-1", "A-2", "A-3"], "universe_source": "docs/x.md S-01..S-03",
+              "levels": [{"level": "L0", "count": 2, "ids": ["A-1", "A-2"]},
+                         {"level": "L1", "count": 1, "ids": ["A-3"]}]}
+    expect("S82 a consistent level table is silent",
+           dt(D_GOOD) == ([], [], dt(D_GOOD)[2]) and not dt(D_GOOD)[1]
+           and not dt(D_GOOD)[0])
+    expect("S83 level count disagreeing with its ids blocks",
+           b(dt({**D_GOOD, "levels": [{"level": "L0", "count": 5, "ids": ["A-1", "A-2"]},
+                                      {"level": "L1", "count": 1, "ids": ["A-3"]}]}), "D1:"))
+    expect("S84 declared counts not adding up to the denominator blocks",
+           b(dt({**D_GOOD, "levels": [{"level": "L0", "count": 1, "ids": ["A-1"]},
+                                      {"level": "L1", "count": 1, "ids": ["A-2"]}]}), "D2:"))
+    expect("S85 ids not adding up to the denominator are reported separately from D2",
+           b(dt({**D_GOOD, "levels": [{"level": "L0", "count": 1, "ids": ["A-1"]}]}), "D3:"))
+    expect("S86 the same id under two levels blocks",
+           b(dt({**D_GOOD, "levels": [{"level": "L0", "count": 2, "ids": ["A-1", "A-2"]},
+                                      {"level": "L1", "count": 1, "ids": ["A-2"]}]}), "D4:"))
+    expect("S87 a duplicated level name blocks",
+           b(dt({**D_GOOD, "levels": [{"level": "L0", "count": 2, "ids": ["A-1", "A-2"]},
+                                      {"level": "L0", "count": 1, "ids": ["A-3"]}]}), "D5:"))
+    expect("S88 a universe member missing from every level blocks",
+           b(dt({**D_GOOD, "universe": ["A-1", "A-2", "A-3", "A-4"]}), "D6:"))
+    expect("S89 a non-integer level count blocks",
+           b(dt({**D_GOOD, "levels": [{"level": "L0", "count": 1.5, "ids": ["A-1"]},
+                                      {"level": "L1", "count": 1, "ids": ["A-3"]}]}), "non-negative"))
+    _s90 = dt({**D_GOOD, "levels": [{"level": "L0", "count": 5, "ids": ["A-1", "A-2"]},
+                                    {"level": "L1", "count": 1, "ids": ["A-3"]}],
+               "known_inconsistency": {"reason": "ledger typo", "expects": ["D1", "D2"]}})
+    expect("S90 an acknowledged inconsistency that names its failures only warns",
+           w(_s90, "acknowledged D1") and not b(_s90, "D1:"))
+    expect("S91 an acknowledgement not covering every failure leaves the rest blocking",
+           b(dt({**D_GOOD, "levels": [{"level": "L0", "count": 5, "ids": ["A-1", "A-2"]},
+                                      {"level": "L1", "count": 1, "ids": ["A-3"]}],
+               "known_inconsistency": {"reason": "ledger typo", "expects": ["D1"]}}),
+             "not covered by known_inconsistency.expects"))
+    expect("S92 an acknowledgement without expects is a blanket exemption and blocks",
+           b(dt({**D_GOOD, "levels": [{"level": "L0", "count": 5, "ids": ["A-1", "A-2"]},
+                                      {"level": "L1", "count": 1, "ids": ["A-3"]}],
+               "known_inconsistency": {"reason": "ledger typo"}}), "blanket exemption"))
+    expect("S93 a stale acknowledgement warns instead of passing silently",
+           w(dt({**D_GOOD, "known_inconsistency": {"reason": "old", "expects": ["D1"]}}), "stale"))
+    expect("S94 absent distribution is silent", dt(None) == ([], [], []))
+    expect("S28 assertion count >= 94", ok + len(fail) >= 94)
 
     print("%s self-test: %d assertions, %d ok, %d failed" % (VERSION, ok + len(fail), ok, len(fail)))
     for f in fail:
@@ -1267,6 +1477,7 @@ def main():
             blockers, warns, notes = [], ["kind=general: no protocol applies, claim is descriptive only"], []
         else:
             blockers, warns, notes = ["unknown kind: %s" % kind], [], []
+        check_distribution(c, blockers, warns, notes)
 
         status = "unsupported" if blockers else ("supported_with_warnings" if warns else "supported")
         worst = max(worst, 2 if blockers else (1 if warns else 0))
