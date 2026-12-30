@@ -1,3 +1,25 @@
+## 2026-12-30 — 协议索引 v0.5.21 ／ protocol_check v0.4.9：分级分布表的计数守恒（D1–D6）
+
+> 协议索引 v0.5.20 → v0.5.21；`tools/protocol_check.py` v0.4.8 → v0.4.9。
+
+**`OBS-001` 的最后一块。** 这个观察从 `docs/103` 起就写着三种非单值形态：区间、单条计数、分布表。前两种都在前面几轮落地了（`form=range/pair`、`proportion`），只剩分布表一直挂着「需第二张表且有确定列角色」。这一轮把它做完。
+
+**先量：全库 127 个文件，表格行里带 `×N` 的共 23 行。** 逐行看，真正属于「级别 ×N + 编号列表」的分布表**只有 1 张**——`semi-equip-audit/docs/RESULTS.md` §2。其余 22 行是预算表（`2 人 × 1 人日`）、计数列（`37 篇 / 487 条`）、浓度档（`×3`）。按 `×N` 通配去拦会把预算表全部误伤。
+
+**所以不写 Markdown 解析器。** 一是真实实例只有一张；二是这张表的编号用了压缩写法（`S-02/03/05` 要展开），格内还夹中文（`中的 6 条`），通用解析器必须做语义判断，误报会直接变成 CI 噪声。改成声明式：台账声明 `denominator`、`levels`、`universe`，门禁只做纯算术——与 `proportion` 同一条路，先把口径固定下来，再让算术去查。
+
+**六条判定。** D1 每级 `count` 等于其 `ids` 个数；D2 各级 `count` 之和等于 `denominator`；D3 各级 `ids` 个数之和等于 `denominator`；D4 编号不得跨级重复；D5 级别名不得重复；D6 声明 `universe` 时编号并集必须恰好是它。前五条与 D6 都是 blocker；`denominator_source`、`universe_source` 缺失只 warn。
+
+**D2 与 D3 刻意分开，这不是分类癖。** 真实数据上：按标注合计 `5+3+1+1=10`，标题写 11 → D2 失败；按列出编号合计 `6+3+1+1=11` → D3 通过。只写一条「合计对不上」能得到的只是「表与标题不一致」这种粗判断；分开之后结论精确到一格：**编号是完整的（S-01–S-11 一个不缺、无重复），矛盾唯一来源就是 `R0 ×5` 这个标注**。反方向也自洽：把 `denominator` 改成 10 做探针，D2 通过而 D3 失败，两条判定互不遮蔽。
+
+**承认矛盾，但不给免死金牌。** 矛盾登记进台账会让 CI 变红，静默不登记又等于遗忘。受控出口是 `known_inconsistency`：必须写 `reason`，必须写 `expects`（预期失败哪几条），**实际失败集合必须等于 `expects`**——多出来的、没被覆盖的仍是 blocker 并标注 `not covered`；修好之后还留着这条声明，会 warn「stale acknowledgement」。探针验证：`expects: ["D1","D2"]` 只 warn；改成 `["D1"]` 时 D2 立刻回 blocker；把 R0 改成 6 条后出现 stale warn。
+
+**真实数据结果。** `semi-equip-audit` 由 0 条变 1 条 claim（`graded-distribution-r0-r3`，`kind=general`，逐行照录原文、一个数字没改）：D1、D2 命中并降级为 warn，D3、D4、D5、D6 通过，整份 `verdict=pass_with_warnings`。可交付的订正建议是**把第 18 行 `R0 ×5` 改成 `R0 ×6`**，则全表与标题 11 条、与 S-01–S-11 全集完全自洽——被审计对象的原文数字本仓不擅改，等作者确认。
+
+**影响面。** 13 仓 55 条 claim，v0.4.8 与 v0.4.9 逐条比对 verdict、blocker 列表、warning 计数：**零差异**（存量无一条写 `distribution`）。自检 82 → **95 条断言，95 ok / 0 failed**（S82–S94，计数下限 81 → 94）。
+
+新增 `docs/110-distribution-table-arith.md`；`OBS-001` 追加 `distribution_form_resolved`，`next_trigger` 改为「三种形态均已落地」。变异测试仍未做成，替代证据是逐项探针表，强度低于变异测试，如实记录。
+
 ## 2026-12-30 — 协议索引 v0.5.20 ／ protocol_check v0.4.8：阈值检验的算术复算（SR12）
 
 > 协议索引 v0.5.19 → v0.5.20；`tools/protocol_check.py` v0.4.7 → v0.4.8。
