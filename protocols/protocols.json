@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.20",
+  "version": "v0.5.21",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -406,7 +406,7 @@
           "unreported_tests",
           "budget_price_date"
         ],
-        "tool_version": "v0.4.8",
+        "tool_version": "v0.4.9",
         "v0_5_checks": [
           "ci_contains_point_estimate",
           "ci_level_vs_alpha",
@@ -449,6 +449,25 @@
           "result": "diff 10.00pp, exact one-sided p=0.00179701 (0.9^60), CP 差值区间 [5.13, 10]pp 不含 0",
           "mde": "本仓反算 8.624pp（k_crit=59 实际水平 1.38%，80% power 需真实正确率 98.624%）",
           "doc": "docs/109-threshold-test-recompute.md"
+        },
+        "v0_8_checks": [
+          "distribution_count_equals_ids",
+          "distribution_sum_count_equals_denominator",
+          "distribution_sum_ids_equals_denominator",
+          "distribution_single_membership",
+          "distribution_level_unique",
+          "distribution_universe_exhaustive"
+        ],
+        "v0_8_doc": "docs/110-distribution-table-arith.md",
+        "v0_8_note": "D1-D6 与 kind 无关，在 main 的逐条循环里对每条 claim 无条件运行，因此 kind=general 也能承载分布表。D2（标注合计）与 D3（编号合计）刻意分开：semi-equip 实测 D2 失败而 D3 通过，合并会丢掉「矛盾只在 R0 ×5」这一精确结论。known_inconsistency 必须列 expects，实际失败集合须等于它，覆盖不到的仍 blocker，修好后未撤销则 warn",
+        "v0_8_first_real": {
+          "repo": "semi-equip-audit",
+          "claim": "graded-distribution-r0-r3",
+          "kind": "general",
+          "table": "docs/RESULTS.md §2 阶梯分布（11 条），R0 ×5 / R1 ×3 / R2 ×1 / R3 ×1",
+          "failed": "D1（R0 标 5 列 6 个编号）、D2（5+3+1+1=10 ≠ 11），已由 known_inconsistency.expects 声明并降级为 warn",
+          "passed": "D3（6+3+1+1=11 = 标题 11）、D4、D5、D6（并集恰为 S-01–S-11）",
+          "fix_suggested": "把第 18 行「R0 ×5」改为「R0 ×6」即全表自洽；本仓不改被审计对象原文数字"
         }
       },
       "implemented": true
@@ -511,7 +530,7 @@
       "tools/repro_bounds.py",
       "tools/passk_interval.py"
     ],
-    "version": "v0.4.8"
+    "version": "v0.4.9"
   },
   "claim_kinds": {
     "agent_eval": "EVAL-005",
@@ -536,7 +555,7 @@
         "level_basis_traceable"
       ],
       "why_not_in_protocol": "单案例；守恒检查需猜哪一列是计数，误报风险高于收益；判定粒度不同——六协议是逐条 claim 判定，守恒是表内自洽",
-      "next_trigger": "分形态触发（区间形态已落地于 v0.4.4）：分布表第二例 -> claim_scan 附加提示（守恒/互斥/穷尽）；单条计数 -> 区间部分由 proportion 承载（v0.4.6），无 k/n 时仍只做人工复核；分布表 -> 仍需第二张表且有确定列角色",
+      "next_trigger": "分形态触发，三种形态均已落地：区间 -> form=range/pair（v0.4.4）；单条计数 -> proportion（v0.4.6）；分布表 -> distribution D1-D6（v0.4.9）。尚未覆盖：分布表第二例出现前不写 md 解析器；「哪一列是计数」仍为人工声明；level_basis_traceable 只做出处存在性检查",
       "found_defect": "semi-equip-audit RESULTS.md: R0 标 ×5 但列 6 个编号，标注合计 10 与标题 11 不符",
       "second_case_seen": {
         "repo": "medimaging-audit",
@@ -590,6 +609,32 @@
         "verdict": "单条计数的区间部分已可机器化——前提是台账自己给了 k 与 n",
         "what_became_checkable": "k/n 与 value（或其补，由 maps_to_value 声明）一致；自述区间必须含 ci_on 指定的估计；声明 wilson/normal/agresti-coull 或 clopper-pearson(全成功/全失败) 时闭式复算并比对，容差 0.15pp",
         "limit": "分布表形态仍未收；k 或 n 缺一则退化为人工复核；其余比例型条目因原文未给基数，未补字段"
+      },
+      "doc_latest": "docs/110-distribution-table-arith.md",
+      "distribution_form_resolved": {
+        "tool": "tools/protocol_check.py v0.4.9",
+        "field": "distribution",
+        "checks": [
+          "D1 count == len(ids)",
+          "D2 sum(count) == denominator",
+          "D3 sum(len(ids)) == denominator",
+          "D4 id 单一归属",
+          "D5 级别名唯一",
+          "D6 ids 并集 == universe（不缺不多）"
+        ],
+        "why_declarative": "全库 127 文件里真实分布表只有 1 张；编号压缩写法（S-02/03/05）与格内中文（「中的 6 条」）需要语义判断，通用 md 解析器的误报会变成 CI 噪声",
+        "measurement": "表格行含 ×N 的共 23 行，其中 22 行是预算表/计数列/浓度档，仅 semi-equip §2 真属分布表",
+        "first_registration": "semi-equip-audit claims 0 -> 1（kind=general，按原文逐行照录，未改数字）",
+        "result": "D1+D2 命中并降级 warn，D3/D4/D5/D6 通过，整份 verdict=pass_with_warnings",
+        "precise_finding": "编号合计 6+3+1+1=11 与标题一致，标注合计 5+3+1+1=10；矛盾唯一来源是 R0 的 ×5，改 ×6 即全表自洽",
+        "acknowledgement_design": "known_inconsistency 必须列 expects；实际失败集合与 expects 不等时差额仍 blocker；修好后未撤销则 stale warn",
+        "still_not_checkable": [
+          "level_basis_traceable 只做出处存在性检查",
+          "级别穷尽依赖声明 universe",
+          "「哪一列是计数」仍是人工声明"
+        ],
+        "self_test": "82 -> 95 assertions, 95 ok",
+        "regression": "13 repos / 55 claims: verdict、blocker、warning 计数零差异"
       }
     },
     {
