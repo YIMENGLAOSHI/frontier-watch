@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.15",
+  "version": "v0.5.16",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -331,18 +331,22 @@
           "semantic_method_limit_required",
           "eval_total_source_required",
           "limit_placeholder_rejected",
-          "method_union_required"
+          "method_union_required",
+          "zero_detection_meaning_declared",
+          "eval_total_evidence_required",
+          "time_split_date_evidence",
+          "method_union_coverage_required"
         ],
         "separates_modes": [
           "training_contamination",
           "validator_weakness",
           "runtime_retrieval"
         ],
-        "self_test": "python tools/eval_validity.py --self-test (84 assertions, offline)",
+        "self_test": "python tools/eval_validity.py --self-test (111 assertions, offline)",
         "sources": [
           "docs/102-eval-validity.md"
         ],
-        "tool_version": "v0.3.0"
+        "tool_version": "v0.4.0"
       },
       "implemented": true
     },
@@ -577,7 +581,27 @@
         "date": "2026-12-30",
         "method": "离线语料法：按 claim_scan 同一筛选规则缓存 13 仓 114 个文件（每仓 md<=14、表格/JSON<=20），离线跑基线复现 160 条候选，与在线基线计数一致；再在同一缓存上替换 MAGNITUDE 比对候选集合",
         "baseline": 160,
-        "conservative_units": ["帧/秒", "fps", "帧", "Wh", "元/Wh", "美元/Wh", "元/kWh", "元/W", "元/瓦", "TOPS", "PFLOPS", "TFLOPS", "套", "座", "枚", "人天", "人月", "nm", "μm"],
+        "conservative_units": [
+          "帧/秒",
+          "fps",
+          "帧",
+          "Wh",
+          "元/Wh",
+          "美元/Wh",
+          "元/kWh",
+          "元/W",
+          "元/瓦",
+          "TOPS",
+          "PFLOPS",
+          "TFLOPS",
+          "套",
+          "座",
+          "枚",
+          "人天",
+          "人月",
+          "nm",
+          "μm"
+        ],
         "conservative_candidates": 164,
         "conservative_new": 4,
         "conservative_delta_pct": 2.5,
@@ -587,11 +611,31 @@
           "semi-equip-audit/ledger/claims.csv:8 刻蚀/薄膜覆盖 7/14nm",
           "semi-equip-audit/ledger/claims.csv:11 国产设备受限 14nm 以下"
         ],
-        "aggressive_units_added": ["人", "人次", "条", "项", "次", "篇", "GB", "TB", "kg", "吨", "年", "月", "天", "小时"],
+        "aggressive_units_added": [
+          "人",
+          "人次",
+          "条",
+          "项",
+          "次",
+          "篇",
+          "GB",
+          "TB",
+          "kg",
+          "吨",
+          "年",
+          "月",
+          "天",
+          "小时"
+        ],
         "aggressive_candidates": 228,
         "aggressive_new": 68,
         "aggressive_delta_pct": 42.5,
-        "aggressive_noise_examples": ["README 文件清单：8 条主张 / 11 项 unittest / 26 条评分", "预算表：0.5 人日、2 人 x 1 人日", "结果表单元格：140 kg -> 32.0 km", "方法叙述：数月级运行数据、1 条 -> UNRELIABLE"],
+        "aggressive_noise_examples": [
+          "README 文件清单：8 条主张 / 11 项 unittest / 26 条评分",
+          "预算表：0.5 人日、2 人 x 1 人日",
+          "结果表单元格：140 kg -> 32.0 km",
+          "方法叙述：数月级运行数据、1 条 -> UNRELIABLE"
+        ],
         "verdict": "不扩单位表",
         "why_not_extended": "保守扩展 4 条新增全部落在 ledger 台账输入行（被审计对象的技术节点与构型参数），零条审计结论；激进扩展 68 条以仓库结构计数、工时、规格值为主。区分参数/计数与结论量靠语义角色而非单位形态，写不成 schema 也无法做成 CI 检查，按纪律只记录为观察",
         "not_a_fix": "tools/claim_scan.py 仍为 v0.8.2，未改代码；两套扩展均为一次性对比实验",
@@ -629,6 +673,24 @@
         "gaps_found": 3,
         "gaps_remaining": 0
       }
+    },
+    {
+      "id": "OBS-004",
+      "title": "自述字段的机器化上限：能检查声明的一致性，不能检查声明为真",
+      "doc": "docs/102-eval-validity.md",
+      "date": "2026-12-30",
+      "status": "recorded",
+      "seen_in": [
+        "eval_validity.py v0.4.0 C24/C25/C26/C27：把 zero_detection_meaning / eval_total_evidence / eval_date_evidence / method_union_coverage 四项从「不可检查」推到「可检查一致性」",
+        "docs/102-eval-validity.md 第 6 节八条缺口"
+      ],
+      "mechanism": "eval_total_source 填 official 与填 estimated 在机器看来只差一个字符串。C25 要求附定位串，把「声称官方」压成「指出在哪」，但无法验证定位所指处是否真写了该数字。同构的有：method_union_coverage 是自述条数、zero_detection_meaning 是自述枚举、cutoff.eval_date 是自述日期、dp_epsilon 是自述隐私预算。",
+      "evidence": "v0.4.0 增量实测：现有 5 条示例在 v0.3.0 下 accepted=1/provisional=1/unaccepted=3；直接升到 v0.4.0 后 accepted=0/provisional=1/unaccepted=4（example-multimethod-clean 因 official 无定位降为 unaccepted），加 --legacy-v030 回退后与 v0.3.0 逐条一致。补齐定位与并集覆盖条数后为 accepted=1/provisional=1/unaccepted=5（示例扩至 7 条，新增 official 无定位、并集覆盖率不足两条拦截示例）。",
+      "consequence": "继续加字段不会补上这个缺口，只会把「缺字段」变成「字段填错也不报」，同时给虚假合规提供外观；因此 v0.4.0 止步于一致性检查，八条缺口写进文档而不设新阈值。",
+      "why_not_checkable": "判定「定位是否指向真实内容」「覆盖条数是否真实」需要联网核对或逐条人工复核，离线门禁与 CI 都做不到；且没有可靠的外部标定来源可以给出阈值。",
+      "next_trigger": "只在出现可自动核验的来源形态时才收：定位串指向本仓内文件且门禁能读取该文件做子串匹配（可升级为可核验），或官方基准提供机器可读的题数清单（JSON/CSV）且被两例以上引用。在此之前自述字段只做一致性与占位检查。",
+      "distinct_from": "OBS-001 是形态装不下、区间结论只得单端；OBS-002 是扫描器单位表漏配；OBS-003 是登记纪律漏一侧；OBS-004 是字段本身可以填假值——不是没检查，而是检查的天花板在一致性。",
+      "resolution": "v0.4.0 落地可机器化部分：C24（zero_detection_meaning，只对检测型方法生效，纯 time_split 排除）、C25（official/paper/readme 支撑 clean 须有 eval_total_evidence）、C26（纯 time_split 支撑 clean 须有日期出处，warning 级）、C27（method_union_coverage 下界不低于 scanned，纯算术）；自检 84→111 条断言，110 条首跑通过后补 1 条纯 time_split 断言。"
     }
   ],
   "quant_claim_forms": {
