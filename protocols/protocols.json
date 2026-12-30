@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.19",
+  "version": "v0.5.20",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -406,7 +406,7 @@
           "unreported_tests",
           "budget_price_date"
         ],
-        "tool_version": "v0.4.7",
+        "tool_version": "v0.4.8",
         "v0_5_checks": [
           "ci_contains_point_estimate",
           "ci_level_vs_alpha",
@@ -433,6 +433,22 @@
           "result": "diff 4.1296pp, z=3.7926, p=1.49e-4, Newcombe 95% CI [2.2902, 5.6247]pp",
           "doc": "docs/108-stat-test-and-cluster-bypass.md",
           "limit": "引用按论文聚簇（37/20 篇），逐簇计数未落盘，i.i.d. 标准误导致 p 偏乐观；SR5 不声明即静默"
+        },
+        "v0_7_checks": [
+          "threshold_p0_is_a_rate",
+          "difference_interval_excludes_zero",
+          "exact_binomial_p_recomputed"
+        ],
+        "v0_7_doc": "docs/109-threshold-test-recompute.md",
+        "v0_7_note": "审计台账最常见的形态是「实测 X 对预注册判据 Y」，此前 p 值一旦出现就无法核验。SR12 在 p0、k、n 三者齐备时把 p 值变成算术：精确二项尾概率必须复算对得上；差值区间含 0 即阈值未被拒绝，不能读成「优于 Y」。正态近似不阻断只 warn——近似法有多种实现（含/不含连续性校正），阻断会误伤，但把它标成 exact_binomial 是阻断项。",
+        "v0_7_first_real": {
+          "repo": "medimaging-audit",
+          "claim": "cm1-j1b-exceeds-threshold",
+          "threshold": "J1b 判据 90%",
+          "measured": "60/60 = 100%",
+          "result": "diff 10.00pp, exact one-sided p=0.00179701 (0.9^60), CP 差值区间 [5.13, 10]pp 不含 0",
+          "mde": "本仓反算 8.624pp（k_crit=59 实际水平 1.38%，80% power 需真实正确率 98.624%）",
+          "doc": "docs/109-threshold-test-recompute.md"
         }
       },
       "implemented": true
@@ -495,7 +511,7 @@
       "tools/repro_bounds.py",
       "tools/passk_interval.py"
     ],
-    "version": "v0.4.7"
+    "version": "v0.4.8"
   },
   "claim_kinds": {
     "agent_eval": "EVAL-005",
@@ -761,6 +777,21 @@
       "next_trigger": "某仓 evidence 落盘逐簇计数表（每篇论文的引用数与披露数）时，SR5 升级为：给了簇级计数就必须报簇数与簇内相关处理，并闭式复算设计效应 deff 与聚簇校正有效样本量，区间改按簇校正；校正后区间若不排除 0，claim=clean 降级。",
       "distinct_from": "OBS-004 是字段可填假值（声明与事实脱钩）；OBS-005 是算术自洽但对象选错；OBS-006 是规则只在声明后生效，不声明即绕过——属覆盖缺口，字段全真、算术全对，缺的是分组粒度。",
       "resolution": "本轮不扩规则：只把 design.se_method 也纳入识别（v0.4.7，避免把「写在 design 里」误判为没写），并记录触发条件。"
+    },
+    {
+      "id": "OBS-007",
+      "title": "等价性与阴性结论在审计台账里没有形态：equivalence_margin 分支至今零命中",
+      "doc": "docs/109-threshold-test-recompute.md",
+      "date": "2026-12-30",
+      "status": "recorded",
+      "seen_in": [
+        "13 仓 protocols/claims.json 共 55 条 claim 全量字段扫描",
+        "关键词扫描 equivalence/conclusion/TOST/无差异/未发现差异/不显著/等价：零命中"
+      ],
+      "mechanism": "check_stat 里 conclusion=null 时要求 power.mde 与 equivalence_margin，但 55 条真实 claim 里没有任何一条声明 conclusion，也没有任何一条写「无差异/不显著/等价」。审计仓只登记「有数字的结论」，「没发现问题」通常写在 README 或 note 里，不进 claims。结果是 TOST 相关分支在真实数据上永远不会执行，写再多算术也只是自测里的构造用例在跑。",
+      "consequence": "本轮因此不扩 equivalence 规则，改为做有真实形态的阈值检验（SR12）。等价性检查保留在代码里作为构造用例覆盖，不宣称它在真实台账上生效。",
+      "why_not_checkable": "阴性结论要机器化，前提是台账愿意把它登记成一条 claim 并给出 MDE 与等价界；当前没有任何一仓这么做，而按文本反推「这句话是不是在说没差异」不可靠。",
+      "next_trigger": "任一仓把「未发现差异/不劣于」写成 claim 并给 equivalence_margin 时，启用 TOST 算术：等价判定必须用 1-2α 区间，CI 落在 [-m,+m] 内才算等价；两个单侧 p 的较大者须 < α。在此之前不预设 margin 数值。"
     }
   ],
   "quant_claim_forms": {
