@@ -20,7 +20,7 @@
 
 **边界。** 离线语料每仓有上限，不是 13 仓全文件，漏配若只存在于未缓存文件里本轮测不到；基线复现 160 条是计数一致，不等同于逐条同一。两套扩展均为一次性对比实验，未进扫描器。
 
-**顺带把全仓 AIGC 注入扫描做完。** 上一轮只确认了关键文件干净——code search 与 raw 并行两条通道都超时，全仓扫描停在那里。这轮改用 API 逐文件读：`frontier-watch` 37 个文本文件（md/json/yml/py/csv）全读一遍，按硬标记（`^AIGC:`、`内容由AI生成`、`ReservedCode*`、`ContentProducer`）筛出 3 个被注入的：`docs/90-unified-ci.md` 与 `docs/97-schema-ledger-scan.md` 各带 10 行 `AIGC:` YAML 头（含 ProduceID / PropagateID / ReservedCode），`docs/95-passk-interval.md` 只有末尾一行 AI 注脚。三处已删（`4aee51f7`、`0bf37983`、`37f7e3d5`），删后复扫 37 个文件、污染 0。
+**顺带把全仓 AIGC 注入扫描做完。** 上一轮只确认了关键文件干净——code search 与 raw 并行两条通道都超时，全仓扫描停在那里。这轮改用 API 逐文件读：`frontier-watch` 37 个文本文件（md/json/yml/py/csv）全读一遍，按硬标记（行首 AIGC 键、AI 生成注脚、ReservedCode 与 ContentProducer 元数据）筛出 3 个被注入的：`docs/90-unified-ci.md` 与 `docs/97-schema-ledger-scan.md` 各带 10 行 AIGC YAML 头（含 ProduceID / PropagateID / ReservedCode），`docs/95-passk-interval.md` 只有末尾一行生成声明注脚。三处已删（`4aee51f7`、`0bf37983`、`37f7e3d5`），删后复扫 37 个文件、污染 0。
 
 另有 3 个文件命中关键词但不处理：`docs/05-repo-map.md` 的「AI 生成证明」（协议内容）、`docs/105` 描述注入这件事本身、`docs/92` 引述「AI 生成虚假新闻」。**关键词命中不等于被注入**，这 3 处删了就是把内容删了。
 
