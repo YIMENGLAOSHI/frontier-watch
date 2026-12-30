@@ -12,6 +12,9 @@ assertions. v0.4.0 adds four checks that were previously only prose:
   6. stat_report arithmetic - v0.4.5 checks the places a report contradicts itself: a CI excluding
      its own point estimate, p outside [0,1], df not following from the design, an effect below the
      declared MDE reported as the significant one, an i.i.d. standard error on clustered data
+  7. proportion arithmetic - when a ledger gives k of n, the rate, the complement and the quoted
+     interval become recomputable; SR9-SR11 check exactly that, on the shape 54 of the 54 real
+     claims actually use (none of them was registered as stat_test)
 
     python tools/protocol_check.py --claims protocols/claims.json [--docs .] [--repo .] [--json]
 
@@ -29,7 +32,7 @@ AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k",
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
 BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
 Z = 1.959963985
-VERSION = "v0.4.5"
+VERSION = "v0.4.6"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 FORM_ENDPOINTS = {"range": ("lower", "upper"), "pair": ("from", "to")}
@@ -273,6 +276,7 @@ def check_quant(c, root):
             notes.append("source_date %s declared at %s precision: citation downgraded on purpose"
                          % (sds, prec))
 
+    check_proportion(c, blockers, warns, notes)
     check_prereg(c, root, blockers, warns, notes)
     return blockers, warns, notes
 
@@ -465,6 +469,159 @@ def _point_of(c, rep):
             if _num(v):
                 return v
     return None
+
+
+# ---------------------------------------------------------------- proportion
+
+CI_ROUND_TOL = 0.15          # 自述区间按一位小数（百分点）舍入
+PROP_METHODS = ("wilson", "normal", "agresti-coull", "clopper-pearson")
+
+
+def wilson_ci(k, n, z=Z):
+    """Wilson score interval in percentage points."""
+    p = float(k) / n
+    d = 1.0 + z * z / n
+    center = (p + z * z / (2.0 * n)) / d
+    half = z / d * math.sqrt(p * (1.0 - p) / n + z * z / (4.0 * n * n))
+    return max(0.0, center - half) * 100.0, min(1.0, center + half) * 100.0
+
+
+def normal_ci(k, n, z=Z):
+    """Wald interval in percentage points."""
+    p = float(k) / n
+    half = z * math.sqrt(max(p * (1.0 - p), 0.0) / n)
+    return max(0.0, p - half) * 100.0, min(1.0, p + half) * 100.0
+
+
+def agresti_coull_ci(k, n, z=Z):
+    """Agresti-Coull interval in percentage points."""
+    nn = n + z * z
+    p = (k + z * z / 2.0) / nn
+    half = z * math.sqrt(p * (1.0 - p) / nn)
+    return max(0.0, p - half) * 100.0, min(1.0, p + half) * 100.0
+
+
+def check_proportion(c, blockers, warns, notes):
+    """A count that is also a rate: k of n, with the interval it claims.
+
+    This is the shape most of the audit ledgers actually use -- rate + base count +
+    quoted interval -- and it was being registered as a bare quant_claim, which left
+    the k/n relation and the interval uncheckable. Three things become arithmetic once
+    k and n are declared:
+      SR9  k/n relation: 0 <= k <= n, and the declared value must be that rate
+           (or its complement, but it has to say which)
+      SR10 the interval must contain the rate it belongs to, inside [0, 100]; ci_on says
+           which one the interval is about, because a complement (98.6% non-disclosure)
+           and its rate (1.4% disclosure) do not share an interval
+      SR11 if a closed-form method is named, the interval is recomputable; if the
+           numbers disagree, the label is wrong
+    Rounding tolerance is 0.15 percentage points: the ledgers quote one decimal.
+    """
+    prop = c.get("proportion")
+    if not prop:
+        return
+    if not isinstance(prop, dict):
+        blockers.append("proportion must be an object")
+        return
+
+    k, n = prop.get("k"), prop.get("n")
+    if not (_num(k) and _num(n)):
+        blockers.append("proportion without numeric k and n: a rate without its base count "
+                        "cannot be recomputed")
+        return
+    if n <= 0:
+        blockers.append("proportion.n=%s: base count must be positive" % _fmt(n))
+        return
+    if k < 0 or k > n:
+        blockers.append("proportion.k=%s outside [0, n=%s]" % (_fmt(k), _fmt(n)))
+        return
+    if abs(k - round(k)) > 1e-9:
+        blockers.append("proportion.k=%s is not an integer count" % _fmt(k))
+
+    rate = float(k) / n * 100.0
+    mapping = (prop.get("maps_to_value") or "").strip().lower()
+    value = c.get("value")
+    point = None
+    if mapping == "complement":
+        point = 100.0 - rate
+    elif mapping in ("direct", "same"):
+        point = rate
+    elif mapping:
+        blockers.append("proportion.maps_to_value=%r: must be 'direct' or 'complement'" % mapping)
+    else:
+        warns.append("proportion without maps_to_value: cannot tell whether value is the rate "
+                     "or its complement (k/n = %s%%)" % ("%.4f" % rate))
+
+    if point is not None and _num(value):
+        if abs(value - point) > CI_ROUND_TOL:
+            blockers.append("proportion %s/%s gives %s%%, but value=%s%% (%s)"
+                            % (_fmt(k), _fmt(n), "%.4f" % point, _fmt(value),
+                               "complement of the rate" if mapping == "complement" else "rate"))
+        else:
+            notes.append("proportion %s/%s = %.4f%% matches value=%s%% (%s)"
+                         % (_fmt(k), _fmt(n), rate, _fmt(value), mapping or "unmapped"))
+    elif point is not None and not _num(value):
+        warns.append("proportion declared without a value to check against")
+
+    ci = prop.get("ci95")
+    method = (prop.get("ci_method") or "").strip().lower()
+    if ci is None:
+        if method:
+            warns.append("proportion.ci_method=%r but no ci95 to compare with" % method)
+        return
+    if not (isinstance(ci, (list, tuple)) and len(ci) == 2 and _num(ci[0]) and _num(ci[1])):
+        blockers.append("proportion.ci95 must be [lower, upper] in percentage points")
+        return
+    lo, hi = float(ci[0]), float(ci[1])
+    if lo > hi:
+        blockers.append("proportion.ci95 lower %s > upper %s" % (_fmt(lo), _fmt(hi)))
+        return
+    if lo < 0.0 or hi > 100.0:
+        blockers.append("proportion.ci95 [%s, %s] outside [0, 100] percentage points"
+                        % (_fmt(lo), _fmt(hi)))
+    ci_on = (prop.get("ci_on") or "rate").strip().lower()
+    ci_point = point
+    if ci_on == "rate":
+        ci_point = rate
+    elif ci_on == "complement":
+        ci_point = 100.0 - rate
+    elif ci_on != "value":
+        blockers.append("proportion.ci_on=%r: must be 'rate', 'complement' or 'value'" % ci_on)
+        ci_point = rate
+    if ci_point is not None and not (lo - CI_ROUND_TOL <= ci_point <= hi + CI_ROUND_TOL):
+        blockers.append("proportion.ci95 [%s, %s] excludes the estimate it belongs to (%s = %.4f%%)"
+                        % (_fmt(lo), _fmt(hi), ci_on, ci_point))
+
+    if method not in PROP_METHODS:
+        if method:
+            warns.append("proportion.ci_method=%r is not closed-form here: only containment "
+                         "checked, the interval itself is not recomputable" % method)
+        else:
+            warns.append("proportion.ci95 without ci_method: interval not recomputable")
+        return
+
+    if method == "wilson":
+        exp = wilson_ci(k, n)
+    elif method == "normal":
+        exp = normal_ci(k, n)
+    elif method == "agresti-coull":
+        exp = agresti_coull_ci(k, n)
+    else:  # clopper-pearson
+        if k == n:
+            exp = ((0.05 ** (1.0 / n)) * 100.0, 100.0)
+        elif k == 0:
+            exp = (0.0, (1.0 - 0.05 ** (1.0 / n)) * 100.0)
+        else:
+            warns.append("proportion.ci_method=clopper-pearson with 0<k<n needs a Beta quantile: "
+                         "only containment checked")
+            return
+
+    if abs(lo - exp[0]) > CI_ROUND_TOL or abs(hi - exp[1]) > CI_ROUND_TOL:
+        blockers.append("proportion.ci_method=%s recomputes to [%.3f, %.3f]%% but the ledger "
+                        "quotes [%s, %s]%%: the label does not match the arithmetic"
+                        % (method, exp[0], exp[1], _fmt(lo), _fmt(hi)))
+    else:
+        notes.append("proportion.ci95 recomputed as %s [%.3f, %.3f]%%" % (method, exp[0], exp[1]))
 
 
 def check_stat_report(c, blockers, warns, notes):
@@ -862,7 +1019,61 @@ def self_test():
            b(sr({**GOOD_REP, "alpha": 1.5}), "outside (0,1)"))
     expect("S57 interval without numeric bounds blocks",
            b(sr({**GOOD_REP, "ci": {"method": "bootstrap", "lower": "1.1"}}), "numeric lower/upper"))
-    expect("S28 assertion count >= 50", ok + len(fail) >= 50)
+    def pr(prop, extra=None):
+        c = dict(Q_BASE)
+        c["proportion"] = prop
+        if extra:
+            c.update(extra)
+        bl, wr, nt = [], [], []
+        check_proportion(c, bl, wr, nt)
+        return bl, wr, nt
+
+    expect("S58 7/487 with Wilson 0.7-2.9 passes",
+           not b(pr({"k": 7, "n": 487, "maps_to_value": "complement", "ci_method": "wilson",
+                     "ci95": [0.7, 2.9]}, {"value": 98.6}), "proportion"))
+    expect("S59 7/487 Wilson label is recomputed as a note",
+           n(pr({"k": 7, "n": 487, "maps_to_value": "complement", "ci_method": "wilson",
+                 "ci95": [0.7, 2.9]}, {"value": 98.6}), "recomputed as wilson"))
+    expect("S60 81/1455 with Wilson 4.5-6.9 passes",
+           not b(pr({"k": 81, "n": 1455, "maps_to_value": "complement", "ci_method": "wilson",
+                     "ci95": [4.5, 6.9]}, {"value": 94.4}), "proportion"))
+    expect("S61 60/60 with clopper-pearson 95.13-100 passes",
+           not b(pr({"k": 60, "n": 60, "maps_to_value": "direct",
+                     "ci_method": "clopper-pearson", "ci95": [95.13, 100]}, {"value": 100}),
+                 "proportion"))
+    expect("S62 wrong maps_to_value blocks on the value check",
+           b(pr({"k": 7, "n": 487, "maps_to_value": "direct", "ci_method": "wilson",
+                 "ci95": [0.7, 2.9]}, {"value": 98.6}), "but value="))
+    expect("S63 k greater than n blocks",
+           b(pr({"k": 500, "n": 487}), "outside [0, n="))
+    expect("S64 n zero blocks", b(pr({"k": 0, "n": 0}), "must be positive"))
+    expect("S65 non-integer k blocks",
+           b(pr({"k": 7.5, "n": 487}), "not an integer"))
+    expect("S66 missing k or n blocks",
+           b(pr({"k": 7}), "without numeric k and n"))
+    expect("S67 interval excluding its own rate blocks",
+           b(pr({"k": 7, "n": 487, "maps_to_value": "complement", "ci_method": "wilson",
+                 "ci95": [3.0, 4.0]}, {"value": 98.6}), "excludes the estimate it belongs to"))
+    expect("S67b interval on the complement is judged against the complement",
+           not b(pr({"k": 7, "n": 487, "maps_to_value": "complement", "ci_on": "complement",
+                     "ci_method": "bootstrap", "ci95": [97.1, 99.3]}, {"value": 98.6}),
+                 "excludes the estimate"))
+    expect("S68 wilson interval misquoted blocks",
+           b(pr({"k": 7, "n": 487, "maps_to_value": "complement", "ci_method": "wilson",
+                 "ci95": [0.2, 1.2]}, {"value": 98.6}), "does not match the arithmetic"))
+    expect("S69 bootstrap interval only warns",
+           w(pr({"k": 7, "n": 487, "maps_to_value": "complement", "ci_method": "bootstrap",
+                 "ci95": [0.7, 2.9]}, {"value": 98.6}), "not closed-form"))
+    expect("S70 missing ci_method warns",
+           w(pr({"k": 7, "n": 487, "maps_to_value": "complement", "ci95": [0.7, 2.9]},
+                {"value": 98.6}), "without ci_method"))
+    expect("S71 missing maps_to_value warns",
+           w(pr({"k": 52, "n": 783}, {"value": 6.6}), "cannot tell whether value"))
+    expect("S72 ci95 outside 0-100 blocks",
+           b(pr({"k": 7, "n": 487, "maps_to_value": "complement", "ci95": [-1.0, 2.9]},
+                {"value": 98.6}), "outside [0, 100]"))
+    expect("S73 absent proportion is silent", pr(None) == ([], [], []))
+    expect("S28 assertion count >= 70", ok + len(fail) >= 70)
 
     print("%s self-test: %d assertions, %d ok, %d failed" % (VERSION, ok + len(fail), ok, len(fail)))
     for f in fail:
