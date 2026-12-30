@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.17",
+  "version": "v0.5.18",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -406,7 +406,7 @@
           "unreported_tests",
           "budget_price_date"
         ],
-        "tool_version": "v0.4.5",
+        "tool_version": "v0.4.6",
         "v0_5_checks": [
           "ci_contains_point_estimate",
           "ci_level_vs_alpha",
@@ -418,7 +418,14 @@
           "bonferroni_alpha_adjusted_recomputed"
         ],
         "v0_5_doc": "docs/106-stat-report-arithmetic.md",
-        "v0_5_note": "stat_report 块内部算术检查：旧检查判「声明了吗」，这八项判「声明之间能不能同时成立」。13 仓 ledger 零命中，12 仓新旧版逐条判定一致；不设最小簇数、不设 MDE 数值、不设效应量下限。"
+        "v0_5_note": "stat_report 块内部算术检查：旧检查判「声明了吗」，这八项判「声明之间能不能同时成立」。13 仓 ledger 零命中，12 仓新旧版逐条判定一致；不设最小簇数、不设 MDE 数值、不设效应量下限。",
+        "v0_6_checks": [
+          "proportion_k_n_relation",
+          "proportion_ci_contains_its_estimate",
+          "proportion_ci_method_recomputed"
+        ],
+        "v0_6_doc": "docs/107-stat-proportion.md",
+        "v0_6_note": "比例型结论（k/n + 自述区间）可闭式复算：Wilson/normal/Agresti-Coull 全量，Clopper-Pearson 仅全成功或全失败；容差 0.15pp 来自一位小数舍入。13 仓 57 条 claim 中 0 条 stat_test，故 v0.4.5 的 stat_report 八项在真实台账上空转，v0.4.6 换到真实存在的形态上，命中 4 条。"
       },
       "implemented": true
     }
@@ -480,7 +487,7 @@
       "tools/repro_bounds.py",
       "tools/passk_interval.py"
     ],
-    "version": "v0.4.5"
+    "version": "v0.4.6"
   },
   "claim_kinds": {
     "agent_eval": "EVAL-005",
@@ -505,7 +512,7 @@
         "level_basis_traceable"
       ],
       "why_not_in_protocol": "单案例；守恒检查需猜哪一列是计数，误报风险高于收益；判定粒度不同——六协议是逐条 claim 判定，守恒是表内自洽",
-      "next_trigger": "分形态触发（区间形态已落地于 v0.4.4）：分布表第二例 -> claim_scan 附加提示（守恒/互斥/穷尽）；单条计数 -> 不做检查器，只做人工覆盖复核；区间/双端已由 form=range/pair + delta_metric 承载，仅在出现开闭区间声明或包络来源字段需求时再扩字段",
+      "next_trigger": "分形态触发（区间形态已落地于 v0.4.4）：分布表第二例 -> claim_scan 附加提示（守恒/互斥/穷尽）；单条计数 -> 区间部分由 proportion 承载（v0.4.6），无 k/n 时仍只做人工复核；分布表 -> 仍需第二张表且有确定列角色",
       "found_defect": "semi-equip-audit RESULTS.md: R0 标 ×5 但列 6 个编号，标注合计 10 与标题 11 不符",
       "second_case_seen": {
         "repo": "medimaging-audit",
@@ -552,6 +559,13 @@
           "开闭区间（(1.18, 1.26]）没有声明位置",
           "区间是否来自多柜多月包络仍写在 derivation 自由文本"
         ]
+      },
+      "fourth_case_seen": {
+        "repo": "materials-ria-audit / medimaging-audit",
+        "form": "proportion with base count and a quoted CI (7/487 Wilson 0.7-2.9; 81/1455 Wilson 4.5-6.9; 60/60 no CI)",
+        "verdict": "单条计数的区间部分已可机器化——前提是台账自己给了 k 与 n",
+        "what_became_checkable": "k/n 与 value（或其补，由 maps_to_value 声明）一致；自述区间必须含 ci_on 指定的估计；声明 wilson/normal/agresti-coull 或 clopper-pearson(全成功/全失败) 时闭式复算并比对，容差 0.15pp",
+        "limit": "分布表形态仍未收；k 或 n 缺一则退化为人工复核；其余比例型条目因原文未给基数，未补字段"
       }
     },
     {
