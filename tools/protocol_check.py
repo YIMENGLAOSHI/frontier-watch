@@ -18,6 +18,11 @@ assertions. v0.4.0 adds four checks that were previously only prose:
   8. clustered se on design - v0.4.7 honours design.se_method as well as ci.se_method; the point
      is that SR5 only runs once clustering is declared, so undeclared clustering passes silently
      (see docs/108 and OBS-006)
+  9. threshold test - v0.4.8 recomputes a one-sided test against a declared threshold p0 (SR12).
+     This is the shape the audit ledgers actually report -- measured X against the pre-registered
+     criterion Y -- and it was the only place where a p-value was quoted with no way to check it.
+     An exact binomial p is recomputable; a normal approximation must not be labelled exact
+     (60/60 against p0=0.90 is p=0.001797 exact, p=0.004912 approximated -- a factor of 2.7)
 
     python tools/protocol_check.py --claims protocols/claims.json [--docs .] [--repo .] [--json]
 
@@ -35,7 +40,7 @@ AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k",
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
 BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
 Z = 1.959963985
-VERSION = "v0.4.7"
+VERSION = "v0.4.8"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 FORM_ENDPOINTS = {"range": ("lower", "upper"), "pair": ("from", "to")}
@@ -627,6 +632,111 @@ def check_proportion(c, blockers, warns, notes):
         notes.append("proportion.ci95 recomputed as %s [%.3f, %.3f]%%" % (method, exp[0], exp[1]))
 
 
+# ------------------------------------------------------- threshold test (SR12)
+
+P0_EXACT = ("exact_binomial", "binomial_exact", "exact", "binomial", "fisher_exact")
+P0_APPROX = ("normal_approx", "normal", "z", "wald", "asymptotic")
+P0_TOL = 0.05                # 精确二项 p 值按「两三位有效数字」写法留的余量
+
+
+def binom_tail(k, n, p0):
+    """Exact one-sided binomial tail: P(X>=k) when k/n > p0, P(X<=k) when k/n < p0."""
+    k, n = int(round(k)), int(round(n))
+    if k > n * p0:
+        lo, hi = k, n
+    else:
+        lo, hi = 0, k
+    logs = []
+    for i in range(lo, hi + 1):
+        logs.append(math.lgamma(n + 1) - math.lgamma(i + 1) - math.lgamma(n - i + 1)
+                    + i * math.log(p0) + (n - i) * math.log(1.0 - p0))
+    if not logs:
+        return None
+    m = max(logs)
+    return math.exp(m) * sum(math.exp(x - m) for x in logs)
+
+
+def check_threshold_test(c, blockers, warns, notes):
+    """SR12: a one-sided test against a declared threshold.
+
+    Audit ledgers mostly report "measured X against the pre-registered criterion Y". Once
+    the threshold p0 and the counts are declared, three things stop being prose:
+      SR12a p0 must be a rate in (0, 1); a threshold outside that range is not a threshold
+      SR12b when point is the difference against p0, the difference interval must exclude 0;
+            an interval containing 0 means the threshold is not rejected, so the claim cannot
+            be read as "better than Y"
+      SR12c with method=exact_binomial the one-sided p is recomputable exactly; a normal
+            approximation labelled exact is off by a factor of 2-3 at small n
+    Nothing here judges whether the threshold is the right threshold.
+    """
+    rep = c.get("stat_report")
+    if not isinstance(rep, dict):
+        return
+    test = rep.get("test")
+    if not isinstance(test, dict):
+        return
+    p0 = test.get("p0")
+    if p0 is None:
+        return
+    if not (_num(p0) and 0.0 < p0 < 1.0):
+        blockers.append("stat_report.test.p0=%r outside (0,1): a threshold must be a rate" % (p0,))
+        return
+
+    method = str(test.get("method") or "").strip().lower()
+    k, n = test.get("k"), test.get("n")
+    counts_ok = _num(k) and _num(n) and n > 0 and 0 <= k <= n
+    if not counts_ok:
+        if k is not None or n is not None:
+            blockers.append("stat_report.test.k=%r / n=%r: counts must satisfy 0 <= k <= n with n > 0"
+                            % (k, n))
+            return
+        warns.append("stat_report.test.p0=%s without k and n: the p-value against it is not "
+                     "recomputable" % _fmt(p0))
+        return
+
+    rate = float(k) / n
+    point = _point_of(c, rep)
+    ci = rep.get("ci") or {}
+    lo, hi = ci.get("lower"), ci.get("upper")
+    diff = (rate - p0) * 100.0
+    diff_shaped = _num(point) and abs(point - diff) <= CI_ROUND_TOL
+    if _num(point) and not diff_shaped:
+        warns.append("point=%s is not the difference against p0 (that would be %s): "
+                     "threshold containment not checked" % (_fmt(point), "%.4f" % diff))
+    elif diff_shaped and _num(lo) and _num(hi):
+        if lo - CI_ROUND_TOL <= 0.0 <= hi + CI_ROUND_TOL:
+            blockers.append("difference interval [%s, %s] contains 0: p0=%s is not rejected at the "
+                            "declared level, so the result cannot be read as better than the "
+                            "threshold" % (_fmt(lo), _fmt(hi), _fmt(p0)))
+        else:
+            notes.append("difference vs p0=%s is %s pp, interval [%s, %s] excludes 0"
+                         % (_fmt(p0), "%.4f" % diff, _fmt(lo), _fmt(hi)))
+
+    p_rep = test.get("p_value")
+    p_exact = binom_tail(k, n, p0)
+    if method in P0_EXACT:
+        if not _num(p_rep):
+            warns.append("test.method=exact_binomial without p_value: nothing to compare the "
+                         "recomputed %s against" % ("%.6g" % p_exact))
+        elif p_exact is None:
+            warns.append("test p-value not recomputable for k=%s n=%s p0=%s" % (_fmt(k), _fmt(n), _fmt(p0)))
+        elif abs(p_rep - p_exact) > max(1e-12, P0_TOL * abs(p_exact)):
+            blockers.append("p_value=%s disagrees with the exact one-sided binomial tail %s "
+                            "(%s/%s vs p0=%s): an exact test is arithmetic"
+                            % ("%.6g" % p_rep, "%.6g" % p_exact, _fmt(k), _fmt(n), _fmt(p0)))
+        else:
+            notes.append("exact one-sided p=%s recomputed for %s/%s vs p0=%s"
+                         % ("%.6g" % p_exact, _fmt(k), _fmt(n), _fmt(p0)))
+    elif method in P0_APPROX:
+        warns.append("test.method=%s: the p-value is an approximation; the exact one-sided value "
+                     "is %s (the quoted p is x%.2f it)"
+                     % (method, "%.6g" % p_exact,
+                        (p_rep / p_exact) if _num(p_rep) and p_exact else 0.0))
+    elif _num(p_rep):
+        warns.append("test.p_value given without test.method: cannot tell an exact tail from an "
+                     "approximation (the exact value here is %s)" % ("%.6g" % p_exact))
+
+
 def check_stat_report(c, blockers, warns, notes):
     """Arithmetic inside one reported statistical result.
 
@@ -772,6 +882,8 @@ def check_stat_report(c, blockers, warns, notes):
                                      % _fmt(adj))
                 else:
                     warns.append("multiplicity.method=bonferroni without alpha_adjusted")
+
+    check_threshold_test(c, blockers, warns, notes)
 
 
 def lint_docs(root):
@@ -1079,7 +1191,33 @@ def self_test():
     expect("S74 clustered se_method declared on design is honoured",
            not b(sr({**GOOD_REP, "design": {"cluster_key": "paper", "se_method": "cluster_robust"},
                      "ci": {**GOOD_REP["ci"], "clusters": 37}}), "understates it"))
-    expect("S28 assertion count >= 70", ok + len(fail) >= 70)
+    T_BASE = {"alpha": 0.05, "point": 10.0, "mde_abs": 5.0,
+              "ci": {"method": "Clopper-Pearson exact shifted to the difference",
+                     "level": 0.95, "lower": 5.13, "upper": 10.0},
+              "test": {"name": "exact binomial one-sided vs p0", "method": "exact_binomial",
+                       "k": 60, "n": 60, "p0": 0.90, "p_value": 0.001797}}
+    expect("S75 60/60 against p0=0.90 recomputes the exact p and passes",
+           n(sr(T_BASE), "exact one-sided p=0.00179701")
+           and not b(sr(T_BASE), "disagrees")
+           and not b(sr(T_BASE), "contains 0"))
+    expect("S76 threshold outside (0,1) blocks",
+           b(sr({**T_BASE, "test": {**T_BASE["test"], "p0": 1.2}}), "outside (0,1)"))
+    expect("S77 exact p quoted as the normal approximation blocks",
+           b(sr({**T_BASE, "test": {**T_BASE["test"], "p_value": 0.004912}}),
+             "disagrees with the exact one-sided"))
+    expect("S78 a declared approximation only warns",
+           w(sr({**T_BASE, "test": {**T_BASE["test"], "method": "normal_approx",
+                                    "p_value": 0.004912}}), "approximation")
+           and not b(sr({**T_BASE, "test": {**T_BASE["test"], "method": "normal_approx",
+                                            "p_value": 0.004912}}), "disagrees"))
+    expect("S79 difference interval containing 0 blocks",
+           b(sr({**T_BASE, "ci": {**T_BASE["ci"], "lower": -1.0}}), "contains 0"))
+    expect("S80 threshold without counts only warns",
+           w(sr({**T_BASE, "test": {"p0": 0.9}}), "not recomputable"))
+    expect("S81 p-value without a method only warns",
+           w(sr({**T_BASE, "test": {"p0": 0.9, "k": 60, "n": 60, "p_value": 0.001797}}),
+             "without test.method"))
+    expect("S28 assertion count >= 81", ok + len(fail) >= 81)
 
     print("%s self-test: %d assertions, %d ok, %d failed" % (VERSION, ok + len(fail), ok, len(fail)))
     for f in fail:
