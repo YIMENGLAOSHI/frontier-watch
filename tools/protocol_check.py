@@ -27,6 +27,10 @@ assertions. v0.4.0 adds four checks that were previously only prose:
      each level, the ids listed under it, the total and the universe have to agree with each
      other. A ledger may acknowledge a known inconsistency, but only by naming which checks it
      expects to fail -- otherwise the acknowledgement would be a blanket exemption
+ 11. independence sensitivity - v0.4.10 does not require a cluster-robust standard error, it asks what
+     the result depends on (SR13): given n observations in g units, the critical within-unit
+     correlation rho* is closed-form, and a conclusion that only survives below rho=0.08 is weaker
+     than one that survives below 0.5 -- the number belongs in the ledger, not in a footnote
 
     python tools/protocol_check.py --claims protocols/claims.json [--docs .] [--repo .] [--json]
 
@@ -44,7 +48,7 @@ AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k",
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
 BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
 Z = 1.959963985
-VERSION = "v0.4.9"
+VERSION = "v0.4.10"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 FORM_ENDPOINTS = {"range": ("lower", "upper"), "pair": ("from", "to")}
@@ -896,6 +900,174 @@ def check_distribution(c, blockers, warns, notes):
                      % (len(parsed), sum_ids, den))
 
 
+# ---------------------------------------------- independence sensitivity (SR13)
+
+INDEP_ICC_LOW = 0.10         # 外部经验下限：ICC>0.1 即值得处理（见 docs/111 引文）
+INDEP_ICC_HIGH = 0.70        # 整群抽样的常见上端
+INDEP_TOL = 1e-12
+
+
+def _norm_sf(z):
+    """Upper tail of the standard normal."""
+    return 0.5 * math.erfc(z / math.sqrt(2.0))
+
+
+def _z_two_sided(p):
+    """z such that 2 * P(Z > z) = p."""
+    if not (_num(p) and 0.0 < p < 1.0):
+        return None
+    lo, hi = 0.0, 12.0
+    for _ in range(200):
+        mid = (lo + hi) / 2.0
+        if 2.0 * _norm_sf(mid) > p:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2.0
+
+
+def _z_of_report(rep):
+    """The z statistic behind the reported p, or None.
+
+    Uses test.statistic only when the test name says it is a z-type statistic (a chi2 or t
+    statistic is not a z). Otherwise inverts the reported two-sided p under normality, which is
+    an approximation and is labelled as such in the note.
+    """
+    if not isinstance(rep, dict):
+        return None
+    test = rep.get("test") or {}
+    name = str(test.get("name") or "").lower()
+    st = test.get("statistic")
+    if _num(st) and ("z" in name or "proportion" in name or "binomial" in name):
+        return abs(float(st)), "declared"
+    p = test.get("p_value")
+    z = _z_two_sided(p)
+    if z is None:
+        return None
+    return z, "inverted from p (normal approximation)"
+
+
+def check_independence(c, blockers, warns, notes):
+    """SR13: what does this result depend on about the independence assumption?
+
+    Clustered data are normal in audit ledgers: 487 citations under 37 retracted papers is not
+    487 independent observations. A cluster-robust standard error needs per-cluster counts, which
+    the ledger usually does not have. But the *sensitivity* is closed-form once the number of
+    observations and the number of units are known:
+
+        design effect      deff(rho) = 1 + (m_bar - 1) * rho,   m_bar = n / g
+        critical rho       deff* = (z / z_alpha)^2,   rho* = (deff* - 1) / (m_bar - 1)
+
+    rho* is the within-unit correlation at which the result stops being significant. Reporting it
+    does not fix the standard error -- it states the condition the conclusion stands on.
+
+      IC1 n_units and n_obs must be positive integers with n_obs >= n_units
+      IC2 when a z is recoverable, rho* is computed; rho* below the external experience floor
+          (0.10) warns, because clustered data routinely exceed it
+      IC3 when icc_assumed is declared, the correction is applied and a claim that is only
+          significant under independence blocks
+      IC4 unknown cluster structure may be declared instead of counted, but only as a warning that
+          stays visible -- silence would look the same as "checked and fine", which is the whole
+          problem (OBS-006); declaring both the counts and the unknown reason contradicts itself
+    """
+    ind = c.get("independence")
+    if ind is None:
+        return
+    if not isinstance(ind, dict):
+        blockers.append("independence must be an object")
+        return
+
+    unit = str(ind.get("unit") or "").strip()
+    if not unit:
+        blockers.append("independence.unit missing: the correlation unit has to be named (paper, "
+                        "hospital, batch, ...)")
+        unit = "unit"
+
+    nu, no = ind.get("n_units"), ind.get("n_obs")
+    unk = str(ind.get("unknown_reason") or "").strip()
+    if unk and (nu is not None or no is not None):
+        blockers.append("independence declares unknown_reason together with n_units/n_obs: state "
+                        "either the counts or that they are unknown, not both")
+        return
+    if unk:
+        if len(unk) < 20:
+            blockers.append("independence.unknown_reason is too short to check: name what is missing "
+                            "and what would make the cluster structure determinable")
+        else:
+            warns.append("independence.unknown_reason: cluster structure not determined (%s) -- the "
+                         "independence assumption behind this p-value is untested; supply n_units and "
+                         "n_obs, do not estimate them to clear this warning" % unk)
+        return
+    if not (_num(nu) and nu >= 1 and abs(nu - round(nu)) < 1e-9):
+        blockers.append("independence.n_units=%r: must be a positive integer" % (nu,))
+        return
+    if not (_num(no) and no >= 1 and abs(no - round(no)) < 1e-9):
+        blockers.append("independence.n_obs=%r: must be a positive integer" % (no,))
+        return
+    nu, no = int(round(nu)), int(round(no))
+    if no < nu:
+        blockers.append("independence.n_obs=%d < n_units=%d: fewer observations than units"
+                        % (no, nu))
+        return
+
+    mbar = float(no) / float(nu)
+    if mbar <= 1.0 + INDEP_TOL:
+        notes.append("independence: %d %s with one observation each, no within-unit repetition, "
+                     "design effect 1" % (nu, unit))
+        return
+
+    rep = c.get("stat_report")
+    got = _z_of_report(rep) if isinstance(rep, dict) else None
+    if got is None:
+        warns.append("independence declared (%d obs in %d %s) but no z statistic and no p-value to "
+                     "invert: critical ICC not computed" % (no, nu, unit))
+        return
+    z, zsrc = got
+    alpha = (rep or {}).get("alpha")
+    if not (_num(alpha) and 0.0 < alpha < 1.0):
+        alpha = 0.05
+    zc = _z_two_sided(alpha)
+    deff_crit = (z / zc) ** 2
+    rho_crit = (deff_crit - 1.0) / (mbar - 1.0)
+
+    lo = ind.get("icc_low", INDEP_ICC_LOW)
+    hi = ind.get("icc_high", INDEP_ICC_HIGH)
+    ref = str(ind.get("icc_reference") or "").strip()
+    notes.append("independence: %d obs in %d %s (mean %.2f per %s); z=%s %s; critical ICC %.4f -- "
+                 "above it the result is no longer significant at alpha=%s"
+                 % (no, nu, unit, mbar, unit, "%.4f" % z, zsrc, rho_crit, _fmt(alpha)))
+
+    if _num(lo) and rho_crit < lo:
+        warns.append("critical ICC %.4f is below the %.2f experience floor%s: this conclusion stands "
+                     "only while within-%s correlation stays under %.2f%%, and clustered data "
+                     "commonly exceeds that -- report the assumption, or the cluster-robust interval"
+                     % (rho_crit, lo, (" (%s)" % ref) if ref else " (no icc_reference given)", unit,
+                        rho_crit * 100.0))
+    elif _num(hi) and rho_crit >= hi:
+        notes.append("critical ICC %.4f is above the %.2f common upper end: robust to plausible "
+                     "within-%s correlation" % (rho_crit, hi, unit))
+
+    icc = ind.get("icc_assumed")
+    if icc is None:
+        return
+    if not (_num(icc) and 0.0 <= icc < 1.0):
+        blockers.append("independence.icc_assumed=%r outside [0,1)" % (icc,))
+        return
+    deff = 1.0 + (mbar - 1.0) * icc
+    z_adj = z / math.sqrt(deff)
+    p_adj = 2.0 * _norm_sf(z_adj)
+    test = (rep or {}).get("test") or {}
+    p_rep = test.get("p_value")
+    if _num(p_rep) and p_rep < alpha and p_adj >= alpha:
+        blockers.append("with icc_assumed=%.3f the design effect is %.3f, z %s becomes %.4f and "
+                        "p becomes %.4g >= alpha=%s: the claim is significant only under "
+                        "independence" % (icc, deff, "%.4f" % z, z_adj, p_adj, _fmt(alpha)))
+    else:
+        notes.append("icc_assumed=%.3f -> deff %.3f, z %s -> %.4f, p %s -> %.4g"
+                     % (icc, deff, "%.4f" % z, z_adj,
+                        ("%.4g" % p_rep) if _num(p_rep) else "n/a", p_adj))
+
+
 def check_stat_report(c, blockers, warns, notes):
     """Arithmetic inside one reported statistical result.
 
@@ -1043,6 +1215,7 @@ def check_stat_report(c, blockers, warns, notes):
                     warns.append("multiplicity.method=bonferroni without alpha_adjusted")
 
     check_threshold_test(c, blockers, warns, notes)
+    check_independence(c, blockers, warns, notes)
 
 
 def lint_docs(root):
@@ -1427,7 +1600,57 @@ def self_test():
     expect("S93 a stale acknowledgement warns instead of passing silently",
            w(dt({**D_GOOD, "known_inconsistency": {"reason": "old", "expects": ["D1"]}}), "stale"))
     expect("S94 absent distribution is silent", dt(None) == ([], [], []))
-    expect("S28 assertion count >= 94", ok + len(fail) >= 94)
+    def ind(ib, rep=None):
+        c = dict(Q_BASE)
+        c["independence"] = ib
+        c["stat_report"] = rep if rep is not None else GOOD_REP
+        bl, wr, nt = [], [], []
+        check_independence(c, bl, wr, nt)
+        return bl, wr, nt
+
+    def ind_none():
+        c = dict(Q_BASE)
+        bl, wr, nt = [], [], []
+        check_independence(c, bl, wr, nt)
+        return bl, wr, nt
+
+    REP_Z5 = {"alpha": 0.05, "point": 12.0, "mde_abs": 5.0,
+              "ci": {"method": "Newcombe hybrid score", "level": 0.95, "lower": 8.0, "upper": 16.0},
+              "test": {"name": "two-proportion z (pooled)", "statistic": 5.0, "p_value": 5.7e-7}}
+    REP_Z38 = {"alpha": 0.05, "point": 4.1296, "mde_abs": 2.0,
+               "ci": {"method": "Newcombe hybrid score", "level": 0.95, "lower": 2.29, "upper": 5.62},
+               "test": {"name": "two-proportion z (pooled)", "statistic": 3.7926, "p_value": 0.000149}}
+    I_REAL = {"unit": "论文", "n_units": 57, "n_obs": 1942,
+              "icc_reference": "zhihu deff"}
+    expect("S95 robust critical ICC is silent",
+           not b(ind(I_REAL, REP_Z5), "") and not w(ind(I_REAL, REP_Z5), "")
+           and n(ind(I_REAL, REP_Z5), "critical ICC 0.1666"))
+    expect("S96 more units than observations blocks",
+           b(ind({"unit": "u", "n_units": 100, "n_obs": 50}, REP_Z5), "fewer observations"))
+    expect("S97 one observation per unit needs no design effect",
+           n(ind({"unit": "u", "n_units": 1942, "n_obs": 1942}, REP_Z5), "design effect 1")
+           and not w(ind({"unit": "u", "n_units": 1942, "n_obs": 1942}, REP_Z5), ""))
+    expect("S98 a critical ICC below the experience floor warns with the number",
+           w(ind(I_REAL, REP_Z38), "critical ICC 0.0830 is below the 0.10 experience floor"))
+    _ia = dict(I_REAL); _ia["icc_assumed"] = 0.10
+    expect("S99 an assumed ICC that kills significance blocks",
+           b(ind(_ia, REP_Z38), "significant only under independence"))
+    expect("S100 no z and no p warns instead of guessing",
+           w(ind(I_REAL, {"alpha": 0.05, "point": 1.0, "ci": {"method": "bootstrap", "lower": 0.5, "upper": 1.5}}),
+             "critical ICC not computed"))
+    expect("S101 a missing unit name blocks",
+           b(ind({"n_units": 57, "n_obs": 1942}, REP_Z5), "correlation unit has to be named"))
+    expect("S102 absent independence block is silent", ind_none() == ([], [], []))
+    expect("S103 an unknown cluster structure warns and stays visible",
+           w(ind({"unit": "\u8bba\u6587", "unknown_reason": "\u8bc1\u636e\u53ea\u7ed9\u603b\u6570\uff0c"
+                     "\u672a\u8bf4 60 \u4f8b\u662f\u5426\u6765\u81ea 60 \u4e2a\u72ec\u7acb\u68c0\u67e5"}, REP_Z5),
+             "cluster structure not determined")
+           and not b(ind({"unit": "x", "unknown_reason": "\u8bc1\u636e\u53ea\u7ed9\u603b\u6570\uff0c"
+                     "\u672a\u8bf4 60 \u4f8b\u662f\u5426\u6765\u81ea 60 \u4e2a\u72ec\u7acb\u68c0\u67e5"}, REP_Z5), ""))
+    expect("S104 counts plus an unknown reason contradicts itself",
+           b(ind({"unit": "x", "n_units": 57, "n_obs": 1942, "unknown_reason": "\u4e0d\u77e5\u9053"}, REP_Z5),
+             "not both"))
+    expect("S28 assertion count >= 104", ok + len(fail) >= 104)
 
     print("%s self-test: %d assertions, %d ok, %d failed" % (VERSION, ok + len(fail), ok, len(fail)))
     for f in fail:
