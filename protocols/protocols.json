@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.16",
+  "version": "v0.5.17",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -405,7 +405,20 @@
           "selection_bias",
           "unreported_tests",
           "budget_price_date"
-        ]
+        ],
+        "tool_version": "v0.4.5",
+        "v0_5_checks": [
+          "ci_contains_point_estimate",
+          "ci_level_vs_alpha",
+          "ci_method_named",
+          "p_value_in_unit_interval",
+          "clustered_data_needs_clustered_se",
+          "df_recomputed_from_design",
+          "mde_vs_effect_contradiction",
+          "bonferroni_alpha_adjusted_recomputed"
+        ],
+        "v0_5_doc": "docs/106-stat-report-arithmetic.md",
+        "v0_5_note": "stat_report 块内部算术检查：旧检查判「声明了吗」，这八项判「声明之间能不能同时成立」。13 仓 ledger 零命中，12 仓新旧版逐条判定一致；不设最小簇数、不设 MDE 数值、不设效应量下限。"
       },
       "implemented": true
     }
@@ -467,7 +480,7 @@
       "tools/repro_bounds.py",
       "tools/passk_interval.py"
     ],
-    "version": "v0.4.4"
+    "version": "v0.4.5"
   },
   "claim_kinds": {
     "agent_eval": "EVAL-005",
@@ -691,6 +704,24 @@
       "next_trigger": "只在出现可自动核验的来源形态时才收：定位串指向本仓内文件且门禁能读取该文件做子串匹配（可升级为可核验），或官方基准提供机器可读的题数清单（JSON/CSV）且被两例以上引用。在此之前自述字段只做一致性与占位检查。",
       "distinct_from": "OBS-001 是形态装不下、区间结论只得单端；OBS-002 是扫描器单位表漏配；OBS-003 是登记纪律漏一侧；OBS-004 是字段本身可以填假值——不是没检查，而是检查的天花板在一致性。",
       "resolution": "v0.4.0 落地可机器化部分：C24（zero_detection_meaning，只对检测型方法生效，纯 time_split 排除）、C25（official/paper/readme 支撑 clean 须有 eval_total_evidence）、C26（纯 time_split 支撑 clean 须有日期出处，warning 级）、C27（method_union_coverage 下界不低于 scanned，纯算术）；自检 84→111 条断言，110 条首跑通过后补 1 条纯 time_split 断言。"
+    },
+    {
+      "id": "OBS-005",
+      "title": "算术自洽不等于结论成立：自洽率天然很高，检查器的主要产出是排除低级错误",
+      "doc": "docs/106-stat-report-arithmetic.md",
+      "date": "2026-12-30",
+      "status": "recorded",
+      "seen_in": [
+        "protocol_check.py v0.4.5 SR1–SR8（区间含点估计、level 对 alpha、p 值域、聚簇标准误、df 反算、MDE 交叉、Bonferroni 复算）",
+        "知乎 2026-12-11 区间算术实录：906 份公开论文/临床/榜单，96.5% 自洽或符合惯例，余 32 份差异肉眼难辨",
+        "知乎 2026-12-14 10,413 份表格离线核对：85.5% 算术自洽"
+      ],
+      "mechanism": "算术类检查判的是内部一致性：区间含点估计、p 值在 [0,1]、df 与设计相符、调整后 alpha 等于 alpha/n_tests。一份被整体编造或整体算错的报告可以完全自洽——只要每一处都用同一个错误数字算下去。反过来，自洽率高不代表质量高：96.5% 与 85.5% 两个自洽率说明绝大多数条目本来就没问题，检查器的边际价值集中在少数条目上，且集中在低级错误（小数点、未同步刷新均值格、df 错位）。",
+      "consequence": "把「通过算术检查」写成「结论成立」是过度声称；算术检查只能作为结论成立的必要条件，不能作为充分条件，也不能折算成质量分数。",
+      "why_not_checkable": "要判「均值是否选错了被平均的对象」（等权 vs 加权、含不含合计列、含不含对照臂）需要读语义；要判「数字是否来自真实实验」需要外部核验。两者都超出离线门禁。",
+      "next_trigger": "只在同时满足两条时才做表格均值复算器：能自动取得带列结构的真实台账（可解析出列与均值单元格），且有两例以上真实台账需要复算。在此之前由人工复核承担。",
+      "distinct_from": "OBS-004 是字段可以填假值（声明与事实脱钩）；OBS-005 是所有字段都真、算术也自洽，但算的对象选错了——不是检查不到，是检查的对象不对。",
+      "resolution": "v0.4.5 只做能复算的八项，不设最小簇数、MDE 数值、效应量下限；表格均值复算与多轮采样口径记为观察，不进协议。"
     }
   ],
   "quant_claim_forms": {
