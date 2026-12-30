@@ -1,3 +1,36 @@
+## 2026-12-30 — 协议索引 v0.5.24 ／ protocol_check v0.4.12：`OBS-003` 触发条件复核（补漏登的幅度）
+
+> 协议索引 v0.5.23 → v0.5.24；`tools/protocol_check.py` v0.4.11 → v0.4.12。
+
+**先去核对 `next_trigger` 有没有被满足。** `OBS-003` 自己的条件是：同一 evidence 内同一 metric 出现成对 range/pair，或 `quant_claim` 有 arm 角色字段且真实出现两例以上。13 仓 57 条 claim 里 49 条 `quant_claim` 落在 **17 个 evidence 组**、其中 **12 组有多条**。逐组看：solid-state 单文件 11 条是 11 个不同指标；medimaging 5 条 5 个指标；leo 4 条 4 个口径。`form` 的真实分布是 `pair` **2 条**、`range` **1 条**，全在 ai-compute 一个文件里。
+
+**那 2 条 pair 也不是同一比较的两臂：** `immersion-vs-air` 是 1.50→1.27（单相浸没），`tianyi` 是 1.45→1.18（天翼改造）。两条都是独立的「改造前→改造后」，数值接近只因 PUE 本身取值范围窄。**第一个条件未命中。**
+
+**第二个条件反过来依赖先有字段。** 先加 `arm` 字段再等实例，是「写了规则但未经验证」。按 `docs/109`（等价性零命中记 `OBS-007`）与 `docs/112`（proportion 反解 z 无落点）的同一纪律，**这一轮不实现 `arm` 角色字段**。
+
+**但翻既有检查时找到一处真实窄口。** `form=pair` 的检查原本不对称：`delta_pct` 与 `delta_formula` 写了一个不写另一个 → blocker；两个都不写 → 只 note。而 note 不进 `verdict`。`OBS-003` 的 `consequence` 恰好点着这条：「N-16-11 只取单端会丢掉 15.3% 的改善幅度」。
+
+同文件中恰好有对照：`immersion-vs-air-pue-15.3` **写了** 15.3%，`tianyi-pue-145-to-118` **没写**。同一份台账、同一个量、同一种结构，一条写一条漏——不是原文没给，是漏登。所以 note 升为 warn：
+
+```
+form=pair 1.45->1.18 declares both ends but no delta_pct: the change is 18.6207% from-to, or
+-18.6207% the other way. Leaving it out is what lets a reader quote one side only (OBS-003)
+```
+
+**两个方向都列，不猜方向。** `(from-to)/from` 与 `(to-from)/from` 只差符号，台账没声明 `delta_formula`，这与既有 blocker「a signed delta without its formula is ambiguous」是同一条理由。`from=0` 时相对变化无定义，只报「幅度整条不写」不报数值，`S118` 盯住除零。
+
+**那个 18.62% 不能补进台账。** 警告出来后本想「照算出来的值补 `delta_pct` 让它回绿」，去读原文：
+
+```
+N-16-13 ... PUE 1.45→1.18、训练吞吐 +18.6% ...
+```
+
+**18.6% 属于训练吞吐，PUE 只给了两端。** 而 PUE 降幅算出来是 18.6207%——和吞吐几乎相同，**纯属巧合**。若按「反正对得上」补 `delta_pct=18.6`，算术校验会通过，一个不属于 PUE 的数字就被「复算确认」了。这正是既有 blocker 里那句话预言的场景。所以不补，warn 留着；文案里加了限定「算出来的不是原文结论、同形数值可能属于另一个量」，`S120` 盯这句话。顺带记 `OBS-008`：**同一行两个量巧合重合**——一个给两端不给幅度、一个给幅度不给两端。`delta_metric` 只在已声明 delta 时被检查，未声明时判断留给人，与 `OBS-004` 同一条边界。
+
+**影响面。** 13 仓 57 条 claim，v0.4.11 与 v0.4.12 逐条比对：**恰好 1 条变化**（`tianyi-pue-145-to-118`，`supported` → `supported_with_warnings`），其余 56 条零差异，两份整卷 `verdict` 均 `pass_with_warnings`（ai-compute 本就有其他 warning）。自检 117 → **121 条断言，121 ok / 0 failed**（S117–S120）。
+
+新增 `docs/113-obs003-trigger-recheck.md`；`OBS-003` 追加 `trigger_recheck_2026_12_30`，`next_trigger` 收紧为可判别口径（`unit` 同一 quantity 且 `from`/`to` 之一相同），并新增 `OBS-008`。**不写成「已解决」**：只补了「幅度漏登」这一半，`arm` 角色与 `unregistered_note` 的「理由都对」仍不可查（与 `OBS-004` 同一条边界）。变异测试仍未做成。
+
 ## 2026-12-30 — 协议索引 v0.5.23 ／ protocol_check v0.4.11：区间不重叠判据的临界 ρ*（IC5）
 
 > 协议索引 v0.5.22 → v0.5.23；`tools/protocol_check.py` v0.4.10 → v0.4.11。
