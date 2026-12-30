@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.12",
+  "version": "v0.5.13",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -541,6 +541,38 @@
         "self_test_assertions": 41,
         "remaining_noise": "2 条，均为「金额 + 量级」同时命中的预算行",
         "follow_up": "13 仓候选基线由 131 条更新为 160 条；leo-constellation-audit(+9) 与 surgical-robot-audit(+5) 需按新候选重扫"
+      }
+    },
+    {
+      "id": "OBS-003",
+      "title": "成对结论只登记一侧（对照臂 / 双端口径没有成对约束）",
+      "doc": "docs/105-registration-diff-v082.md",
+      "date": "2026-12-30",
+      "status": "recorded",
+      "seen_in": [
+        "materials-ria-audit/results/RETRACTION_LAUNDERING_STUDY.md:20 对照集 94.4%（主估计 98.6% 与上界 6.6% 已登，对照臂漏登）",
+        "medimaging-audit/ledger/claims.csv M-04 西门子 70%（M-01/M-03 不利判定已登，口径完整的对照臂漏登）",
+        "solid-state-audit/ledger/claims.csv:4 同一良率 90% 与 82% 双口径",
+        "ai-compute-audit/ledger/data_audit.csv N-16-11（1.50->1.27，15.3%）与 N-16-13（1.45->1.18，18.6%）双端"
+      ],
+      "mechanism": "quant_claim 只有 value/unit，没有「主估计 / 对照臂 / 上界 / 区间端点」这类角色字段；登记时人工挑一条，缺的一侧不会触发任何 blocker",
+      "evidence": "13 仓 160 条候选复核：materials-ria-audit 的 claims.json 登了 98.6% 与 6.6%，唯独 94.4% 既未登记也无说明；medimaging-audit 的 unregistered_note 原本只写「判据非结果」，7 条对象宣称无说明",
+      "consequence": "少登一侧就能让「不可比 / 改善幅度 / 方向」这些真正被引用的信息消失：94.4% 被当上限引用会得出与原文相反的结论；N-16-11 只取单端会丢掉 15.3% 的改善幅度",
+      "why_not_checkable": "成对关系不在 schema 里，机器无法判断两条 claim 属于同一次比较；按 value 相近或同一 evidence 文件配对会产生大量误报（同一报告里通常有多组独立数字）",
+      "next_trigger": "出现可机器判定的成对形态再收：例如同一 evidence 文件内同一 metric 出现成对 range/pair 声明，或 quant_claim 增加 arm 角色字段且真实台账里出现两例以上；在此之前只做人工复核，不设自动检查",
+      "distinct_from": "OBS-001 是形态装不下，OBS-002 是没扫到；OBS-003 是扫到了、也登得下，但只登了一侧——属于登记纪律缺口，不是工具缺口",
+      "resolution": "四条实例已按人工复核收口：materials-ria-audit 补登 laundering-control-94.4（quote_scope 强制同附 1455 基数与 Wilson 4.5-6.9%，并写明对照集低估全领域）；medimaging-audit 补登 siemens-70pct 并逐条写明 M-02/M-05/M-06/M-08/M-09/M-10/M-11 不登记理由；solid-state-audit 在 unregistered_note 写明 260-480 Wh/kg 与 400 Wh/kg 保留台账；ai-compute-audit 在 unregistered_note 写明 N-16-11/N-16-13 待区间型 kind。边界：能保证「每条未登记项都有成文理由」，不能保证「理由都对」",
+      "recheck_baseline": {
+        "repos": 13,
+        "candidates": 160,
+        "claims_after": 51,
+        "repos_changed": [
+          "materials-ria-audit",
+          "medimaging-audit",
+          "semi-equip-audit"
+        ],
+        "gaps_found": 3,
+        "gaps_remaining": 0
       }
     }
   ]
