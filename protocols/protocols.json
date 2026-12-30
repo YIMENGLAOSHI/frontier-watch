@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.24",
+  "version": "v0.5.25",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -943,6 +943,53 @@
       "why_not_checkable": "判断「原文是否给了该量的幅度」必须读原文，机器只能查声明之间的一致性（与 OBS-004 同一条边界）",
       "next_trigger": "出现原文明确给出幅度、台账却按另一种 formula 或另一个量登记的具体实例时，再考虑把 delta_metric 的必填从「已声明 delta」放宽到「pair 型一律」；在此之前不加限制",
       "distinct_from": "OBS-003 是少登一侧；OBS-008 是两侧都登了、但数值可能张冠李戴"
+    },
+    {
+      "id": "OBS-009",
+      "status": "recorded",
+      "title": "七条候选窄口在真实台账上全部零命中：不做 v0.4.13",
+      "doc": "docs/114-narrow-check-census.md",
+      "mechanism": "收尾 v0.4.12 后 OBS-001..OBS-008 的 next_trigger 全部未命中，于是列了七条候选窄口逐条量：百分比单位超过 100（0/57）、未来日期（0/57）、同仓重复 id（0/57）、evidence 路径不存在（0/57）、precision=month 但日期到日（0/10）、kind=general 带可引用数字（0/6）、can_be_quoted=true 无 quote_scope（0/49）。全部零命中。另有两条看着像缺口实为合法：unit 内含数字 14 条全为 BF16/@64/p95 正常写法；can_be_quoted=false 却带 quote_scope 的 3 条是「说明为何不可引用」",
+      "why_not_built": "零命中的廉价守卫写起来永远绿，却要每次改工具都背自检、回归、文档与一次发布；自检分支能跑不等于真实台账有意义。docs/109 与 docs/113 的先例是记成待观察，等真实反例再启用",
+      "coverage_note": "逐仓 claim_scan 得 106 候选 对 57 claim，差额不是欠账：候选是句内有数字、一条 claim 常覆盖多个候选、相当比例是输入量而非结论量；hopto-audit 的 0 条为零 by evidence（只有预注册判据 ≥80%，无实测结果，按纪律不登记）",
+      "census": [
+        {
+          "check": "pct over 100",
+          "rule": "unit has % and value>100",
+          "hits": "0/57"
+        },
+        {
+          "check": "future source_date",
+          "rule": "source_date > today",
+          "hits": "0/57"
+        },
+        {
+          "check": "duplicate claim id",
+          "rule": "id uniqueness per file",
+          "hits": "0/57"
+        },
+        {
+          "check": "evidence path missing",
+          "rule": "path resolvable in repo corpus",
+          "hits": "0/57"
+        },
+        {
+          "check": "precision vs date",
+          "rule": "precision=month but date has day",
+          "hits": "0/10"
+        },
+        {
+          "check": "general with quotable number",
+          "rule": "kind=general and has value",
+          "hits": "0/6"
+        },
+        {
+          "check": "quotable without scope",
+          "rule": "can_be_quoted=true and no quote_scope",
+          "hits": "0/49"
+        }
+      ],
+      "next_trigger": "任一维度出现真实反例（须给出仓/文件/行号/原文与判为结论量的理由）时，按对应判据单点启用，并同跑 13 仓全量回归给出逐仓 verdict 差异；在此之前不设检查，也不因为零命中而预先写守卫"
     }
   ],
   "quant_claim_forms": {
