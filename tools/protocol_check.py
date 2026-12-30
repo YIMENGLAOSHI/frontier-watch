@@ -26,9 +26,23 @@ AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k",
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
 BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
 Z = 1.959963985
-VERSION = "v0.4.3"
+VERSION = "v0.4.4"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
+FORM_ENDPOINTS = {"range": ("lower", "upper"), "pair": ("from", "to")}
+DELTA_FORMULAS = {
+    "(from-to)/from": lambda f, z: (f - z) / f * 100.0,
+    "(to-from)/from": lambda f, z: (z - f) / f * 100.0,
+}
+DELTA_TOL = 0.1
+
+
+def _is_num(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _close(x, y, tol=1e-9):
+    return _is_num(x) and _is_num(y) and abs(float(x) - float(y)) <= tol
 
 
 def cp_lower(n, alpha=0.05):
@@ -136,6 +150,89 @@ def check_quant(c, root):
 
     if quotable is True and not c.get("quote_scope"):
         blockers.append("can_be_quoted=true requires quote_scope (where this number may be used)")
+
+    form = c.get("form")
+    present = [k for keys in FORM_ENDPOINTS.values() for k in keys if k in c]
+    if form is None:
+        if present:
+            blockers.append("endpoint fields (%s) present without form: declare form=range "
+                            "(order-free interval) or form=pair (directional before/after). "
+                            "Guessing the direction produces a delta the source never stated"
+                            % "/".join(sorted(present)))
+    else:
+        fstr = str(form).strip().lower()
+        d_pct, d_form = c.get("delta_pct"), c.get("delta_formula")
+        if fstr not in FORM_ENDPOINTS:
+            blockers.append("form=%r not in %s" % (c.get("form"), sorted(FORM_ENDPOINTS)))
+        else:
+            lo_k, hi_k = FORM_ENDPOINTS[fstr]
+            if lo_k not in c or hi_k not in c:
+                blockers.append("form=%s requires both %s and %s" % (fstr, lo_k, hi_k))
+            else:
+                a, z = c.get(lo_k), c.get(hi_k)
+                before = len(blockers)
+                if not (_is_num(a) and _is_num(z)):
+                    blockers.append("form=%s endpoints must be numbers, got %r / %r"
+                                    % (fstr, a, z))
+                elif fstr == "range":
+                    if a > z:
+                        blockers.append("form=range endpoints out of order: %r > %r (a range is "
+                                        "order-free; swap them, or use form=pair if the order "
+                                        "carries meaning)" % (a, z))
+                    if d_pct is not None or d_form is not None:
+                        blockers.append("form=range with delta_pct/delta_formula: an order-free "
+                                        "interval has no direction, so a derived delta is not a "
+                                        "conclusion of the source")
+                    v = c.get("value")
+                    if _is_num(v) and not (min(a, z) <= v <= max(a, z)):
+                        blockers.append("form=range but value=%r lies outside %r..%r" % (v, a, z))
+                    if len(blockers) == before:
+                        notes.append("form=range %r..%r: endpoints carry no direction, no derived "
+                                     "delta allowed" % (a, z))
+                else:
+                    if a == z:
+                        blockers.append("form=pair with from==to (%r): a before/after pair must "
+                                        "differ" % (a,))
+                    v = c.get("value")
+                    if _is_num(v) and not (_close(v, a) or _close(v, z)):
+                        blockers.append("form=pair but value=%r is neither endpoint (%r, %r)"
+                                        % (v, a, z))
+                    if d_pct is None and d_form is None:
+                        if len(blockers) == before:
+                            notes.append("form=pair %r->%r: directional, but no delta declared"
+                                         % (a, z))
+                    elif d_pct is None or d_form is None:
+                        blockers.append("form=pair needs delta_pct and delta_formula together: a "
+                                        "signed delta without its formula is ambiguous, "
+                                        "(from-to)/from and (to-from)/from differ only by sign")
+                    elif not str(c.get("delta_metric") or "").strip():
+                        blockers.append("form=pair with delta needs delta_metric (the quantity the "
+                                        "delta belongs to): a PUE drop and a throughput gain can "
+                                        "both round to 18.6%, and a recompute then 'confirms' a "
+                                        "number that belongs to something else")
+                    elif str(d_form).strip() not in DELTA_FORMULAS:
+                        blockers.append("delta_formula=%r not in %s"
+                                        % (d_form, sorted(DELTA_FORMULAS)))
+                    elif not _is_num(d_pct):
+                        blockers.append("delta_pct must be a number, got %r" % (d_pct,))
+                    elif float(a) == 0.0:
+                        blockers.append("form=pair with from=0: a relative delta is undefined")
+                    else:
+                        calc = DELTA_FORMULAS[str(d_form).strip()](float(a), float(z))
+                        if abs(calc - float(d_pct)) > DELTA_TOL:
+                            blockers.append("form=pair delta: declared %.6g%% but %s over %r->%r "
+                                            "gives %.6g%% (tolerance %.2f pp)"
+                                            % (float(d_pct), str(d_form).strip(), a, z, calc,
+                                               DELTA_TOL))
+                        else:
+                            tok = str(c.get("delta_metric") or "").strip().lower().split()[0]
+                            if tok and tok not in str(c.get("unit") or "").lower():
+                                warns.append("delta_metric=%r does not appear in unit=%r: confirm "
+                                             "the delta refers to the same quantity"
+                                             % (c.get("delta_metric"), c.get("unit")))
+                            if len(blockers) == before:
+                                notes.append("form=pair %r->%r delta recomputed %.6g%% vs declared "
+                                             "%.6g%%" % (a, z, calc, float(d_pct)))
 
     sd, prec = c.get("source_date"), c.get("source_date_precision")
     prec = None if prec is None else str(prec).strip().lower()
@@ -461,7 +558,50 @@ def self_test():
     expect("S13 blank note is treated as missing",
            w(q(source_date="2026-12", source_date_precision="month", source_date_note="   "),
              "without source_date_note"))
-    expect("S14 assertion count >= 13", ok + len(fail) >= 13)
+    expect("S15 endpoint fields without form blocked",
+           b(q(lower=1.18, upper=1.26, value=1.26), "without form"))
+    expect("S16 form=range accepted and not directional",
+           not b(q(form="range", lower=1.18, upper=1.26, value=1.26), "form=range")
+           and n(q(form="range", lower=1.18, upper=1.26, value=1.26), "carry no direction"))
+    expect("S17 form=range reversed endpoints blocked",
+           b(q(form="range", lower=1.26, upper=1.18, value=1.2), "out of order"))
+    expect("S18 form=range with delta blocked (no direction)",
+           b(q(form="range", lower=1.18, upper=1.26, value=1.2, delta_pct=6.78), "no direction"))
+    expect("S19 form=range value outside blocked",
+           b(q(form="range", lower=1.18, upper=1.26, value=1.3), "outside"))
+    expect("S20 form=pair missing endpoint blocked",
+           b(q(form="pair", **{"from": 1.5}), "requires both"))
+    expect("S21 form=pair delta recomputed",
+           n(q(form="pair", **{"from": 1.5, "to": 1.27}, value=1.27, unit="PUE",
+               delta_pct=15.3, delta_formula="(from-to)/from", delta_metric="PUE"), "recomputed")
+           and not b(q(form="pair", **{"from": 1.5, "to": 1.27}, value=1.27, unit="PUE",
+                       delta_pct=15.3, delta_formula="(from-to)/from", delta_metric="PUE"), "delta:"))
+    expect("S22 form=pair wrong delta blocked",
+           b(q(form="pair", **{"from": 1.5, "to": 1.27}, value=1.27, unit="PUE",
+               delta_pct=20.0, delta_formula="(from-to)/from", delta_metric="PUE"), "declared"))
+    expect("S23 form=pair delta without formula blocked",
+           b(q(form="pair", **{"from": 1.5, "to": 1.27}, value=1.27, delta_pct=15.3), "together"))
+    expect("S24 form=pair from==to blocked",
+           b(q(form="pair", **{"from": 1.2, "to": 1.2}, value=1.2), "must differ"))
+    expect("S25 unknown form blocked",
+           b(q(form="interval", lower=1.0, upper=2.0, value=1.5), "not in"))
+    expect("S26 form=pair value not an endpoint blocked",
+           b(q(form="pair", **{"from": 1.5, "to": 1.27}, value=1.4), "neither endpoint"))
+    expect("S27 form=pair from=0 with delta blocked",
+           b(q(form="pair", **{"from": 0.0, "to": -1.0}, value=-1.0, unit="PUE", delta_pct=0.0,
+               delta_formula="(to-from)/from", delta_metric="PUE"), "undefined"))
+    expect("S29 form=pair delta without delta_metric blocked",
+           b(q(form="pair", **{"from": 1.45, "to": 1.18}, value=1.18, unit="PUE",
+               delta_pct=18.6, delta_formula="(from-to)/from"), "delta_metric"))
+    expect("S30 delta_metric mismatching unit warns",
+           w(q(form="pair", **{"from": 1.45, "to": 1.18}, value=1.18, unit="PUE",
+               delta_pct=18.6, delta_formula="(from-to)/from", delta_metric="throughput"),
+             "does not appear in unit"))
+    expect("S31 delta_metric matching unit is silent",
+           not w(q(form="pair", **{"from": 1.45, "to": 1.18}, value=1.18, unit="PUE",
+                   delta_pct=18.6, delta_formula="(from-to)/from", delta_metric="PUE"),
+                 "does not appear in unit"))
+    expect("S28 assertion count >= 30", ok + len(fail) >= 30)
 
     print("%s self-test: %d assertions, %d ok, %d failed" % (VERSION, ok + len(fail), ok, len(fail)))
     for f in fail:
