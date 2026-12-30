@@ -48,7 +48,7 @@ AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k",
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
 BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
 Z = 1.959963985
-VERSION = "v0.4.11"
+VERSION = "v0.4.12"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 FORM_ENDPOINTS = {"range": ("lower", "upper"), "pair": ("from", "to")}
@@ -221,8 +221,18 @@ def check_quant(c, root):
                                         % (v, a, z))
                     if d_pct is None and d_form is None:
                         if len(blockers) == before:
-                            notes.append("form=pair %r->%r: directional, but no delta declared"
-                                         % (a, z))
+                            if float(a) == 0.0:
+                                warns.append("form=pair from=0 with no delta_pct: a relative change is "
+                                    "undefined and the magnitude is left out entirely (OBS-003)")
+                            else:
+                                _fwd = (float(a) - float(z)) / float(a) * 100.0
+                                warns.append("form=pair %r->%r declares both ends but no delta_pct. The "
+                                    "arithmetic would give %.4f%% from-to (or %.4f%% the other way), but that "
+                                    "number is not in the source unless the source states it, and a same-looking "
+                                    "figure may belong to a different quantity -- which is why delta_metric "
+                                    "exists. Leaving the delta out is what lets a reader quote one side only "
+                                    "(OBS-003): declare delta_pct with delta_formula and delta_metric only when "
+                                    "the source states the magnitude" % (a, z, _fwd, -_fwd))
                     elif d_pct is None or d_form is None:
                         blockers.append("form=pair needs delta_pct and delta_formula together: a "
                                         "signed delta without its formula is ambiguous, "
@@ -1821,6 +1831,18 @@ def self_test():
                                 "other_units": 1455, "other_obs": 1455})
     expect("S116 one citation per paper on both sides -> pair never fails",
            any("stay apart" in m for m in nt))
+
+    expect("S117 pair without delta warns with both directions",
+           w(q(form="pair", **{"from": 1.5, "to": 1.27}, value=1.27, unit="PUE"), "15.3333")
+           and w(q(form="pair", **{"from": 1.5, "to": 1.27}, value=1.27, unit="PUE"), "-15.3333"))
+    expect("S118 pair from=0 without delta warns and does not divide",
+           w(q(form="pair", **{"from": 0.0, "to": -1.0}, value=-1.0, unit="PUE"), "left out entirely"))
+    expect("S120 pair without delta says the computed value is not a source conclusion",
+           w(q(form="pair", **{"from": 1.45, "to": 1.18}, value=1.18, unit="PUE"),
+             "not in the source unless the source states it"))
+    expect("S119 pair with a full delta does not trigger the OBS-003 warning",
+           not w(q(form="pair", **{"from": 1.5, "to": 1.27}, value=1.27, delta_pct=15.3,
+                 delta_formula="(from-to)/from", delta_metric="PUE"), "no delta_pct"))
 
     def ind_none():
         c = dict(Q_BASE)
