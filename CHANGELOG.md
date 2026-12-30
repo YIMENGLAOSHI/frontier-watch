@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## 2026-12-30 — 协议索引 v0.5.14 ／ protocol_check v0.4.4：区间形态落地
+
+> 协议索引版本（`protocols/protocols.json` 的 `version`），非工具版本。工具版本 v0.4.4。
+
+`OBS-001` 的三个形态里，区间/双端是唯一「能算但没地方算」、也是唯一**不加字段就会算出假结论**的。`ai-compute-audit` 已积了三行实例（N-16-11 / N-16-12 / N-16-13），够定 schema，于是在 `quant_claim` 上补可选字段，不开第七个 kind。
+
+**字段。** `form` 在出现任一 `lower`/`upper`/`from`/`to` 时**必填**，缺声明直接 blocker——不默认成任何一种，因为同是两个数，`range` 与 `pair` 语义相反。`form=range` 只查端点序与 `value` 落区，并**禁止** `delta_pct`；`form=pair` 要求 `value` 是某一端、`from != to`、`from=0` 时相对量无定义。`delta_pct` 必须配 `delta_formula`（枚举 `(from-to)/from` 与 `(to-from)/from`，两者只差符号）与 `delta_metric`，反算误差 > 0.1pp 为 blocker。
+
+**一处订正，比新功能重要。** 上一稿 docs/103 把 N-16-13 写成「声明改善 18.6%、反算 18.621%、一致」。台账原文是「PUE 1.45→1.18、**训练吞吐 +18.6%**」——18.6% 属于吞吐。PUE 从 1.45 到 1.18 的降幅确实是 18.621%，但原文从未声明过这个数，两者只差 0.021 个百分点。**一次对得上的反算不构成证据，除非先确认被反算的数字属于同一个量。** 数值巧合比算错更难发现，因为它通过全部算术检查。这条直接决定了 `delta_metric` 的必填，也写进 docs/103 的订正小节。
+
+**自检 15 → 31 条**。新增覆盖端点缺 `form`、端点逆序、`value` 越界、`range` 带 `delta`、`pair` 缺端点、反算误差、缺 `delta_formula`、缺 `delta_metric`、`delta_metric` 与 `unit` 不符、`from==to`、未知 `form`、`value` 非端点、`from=0`。首跑一处失败：断言计数下限写成 `>= 31` 而当时只有 30 条——与 `eval_validity.py` 的 `S46` 同类，断言自己把自己算错了。
+
+**先量影响面再动手。** 加检查前先统计 51 条存量 claim 的字段集合：没有任何一条用过端点字段，所以这次是纯增量、不构成破坏性变更。改完用 v0.4.3 与 v0.4.4 各跑一遍 13 仓，`verdict` 与 blocker 列表逐仓一致、零差异。
+
+**首登记。** `ai-compute-audit` claims 6 → 9：N-16-12 用 `form=range`（1.18–1.26，`value` 取上界）；N-16-11 用 `form=pair` + `delta_pct 15.3%`（`delta_metric=PUE`，反算 15.333%）；N-16-13 拆成两条——PUE pair（1.45→1.18，台账无派生量）与训练吞吐 18.6%，两条 `quote_scope` 都写明不得互相替代。此前这行是「拒登 + `unregistered_note`」，那条被引用的改善幅度在台账里根本不存在。
+
+**仍不可机器判定。** `delta_metric` 是自述字段（与 `eval_total_source`、`dp_epsilon` 同源）；`delta_metric` 与 `unit` 只能做字符串软匹配，不一致降级为 warning；开闭区间（`(1.18, 1.26]`）还没有声明位置；区间是否来自多柜多月包络仍写在 `derivation` 自由文本里。`OBS-001` 仍为 recorded——分布表与单条计数两个形态没动。
+
+**落盘校验。** `tools/protocol_check.py`、`docs/103`、`protocols.json`、`ai-compute-audit/protocols/claims.json` 全部经 API 直读 + 字节比对，一致、LF。`protocols.json` 的深度差异只有 `/version`、`/ci/version`、`OBS-001` 的 `next_trigger` 与新增 `interval_form_resolved`、新增 `quant_claim_forms`。
+
 ## 2026-12-30 — 协议索引 v0.5.13 ／ 13 仓在 160 基线下复核
 
 > 协议索引版本（`protocols/protocols.json` 的 `version`），非工具版本。
