@@ -48,7 +48,7 @@ AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k",
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
 BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
 Z = 1.959963985
-VERSION = "v0.4.10"
+VERSION = "v0.4.11"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 FORM_ENDPOINTS = {"range": ("lower", "upper"), "pair": ("from", "to")}
@@ -984,6 +984,14 @@ def check_independence(c, blockers, warns, notes):
         unit = "unit"
 
     nu, no = ind.get("n_units"), ind.get("n_obs")
+    _cmp0 = ind.get("compare")
+    if nu is None and no is None and isinstance(_cmp0, dict):
+        su, so = _cmp0.get("self_units"), _cmp0.get("self_obs")
+        if _num(su) and _num(so):
+            nu, no = su, so
+            notes.append("independence: taking this side's counts from compare.self_units/self_obs "
+                         "(%s obs in %s %s) because the top level declares none"
+                         % (_fmt(so), _fmt(su), unit))
     unk = str(ind.get("unknown_reason") or "").strip()
     if unk and (nu is not None or no is not None):
         blockers.append("independence declares unknown_reason together with n_units/n_obs: state "
@@ -1019,8 +1027,13 @@ def check_independence(c, blockers, warns, notes):
     rep = c.get("stat_report")
     got = _z_of_report(rep) if isinstance(rep, dict) else None
     if got is None:
-        warns.append("independence declared (%d obs in %d %s) but no z statistic and no p-value to "
-                     "invert: critical ICC not computed" % (no, nu, unit))
+        if isinstance(ind.get("compare"), dict):
+            notes.append("independence: no test statistic on this claim (%d obs in %d %s), so no "
+                         "critical ICC from a z; the paired interval crossing in "
+                         "independence.compare carries the sensitivity instead" % (no, nu, unit))
+        else:
+            warns.append("independence declared (%d obs in %d %s) but no z statistic and no p-value "
+                         "to invert: critical ICC not computed" % (no, nu, unit))
         return
     z, zsrc = got
     alpha = (rep or {}).get("alpha")
@@ -1066,6 +1079,149 @@ def check_independence(c, blockers, warns, notes):
         notes.append("icc_assumed=%.3f -> deff %.3f, z %s -> %.4f, p %s -> %.4g"
                      % (icc, deff, "%.4f" % z, z_adj,
                         ("%.4g" % p_rep) if _num(p_rep) else "n/a", p_adj))
+
+
+# --------------------------------------- paired intervals under deff (SR13 / IC5)
+
+DEFF_RHO_MAX = 0.95          # bisection ceiling: past this deff is no longer informative
+DEFF_BISECT_N = 80
+
+
+def _pair_interval(c):
+    """Return (centre, half_width, why) of the interval a claim quotes, in percentage points.
+
+    The centre is the midpoint of the quoted interval, deliberately NOT `value`: a claim whose
+    proportion maps to its complement quotes an interval on the rate and a value on 100-rate,
+    and mixing the two would place one side of the pair in the wrong place.
+    """
+    prop = c.get("proportion") or {}
+    ci = prop.get("ci95")
+    if isinstance(ci, (list, tuple)) and len(ci) == 2 and _num(ci[0]) and _num(ci[1]):
+        lo, hi = float(ci[0]), float(ci[1])
+        if lo <= hi:
+            return (lo + hi) / 2.0, (hi - lo) / 2.0, None
+        return None, None, "proportion.ci95 lower %s > upper %s" % (_fmt(lo), _fmt(hi))
+    form = (c.get("form") or "").strip().lower()
+    if form == "range" and _num(c.get("lower")) and _num(c.get("upper")):
+        lo, hi = float(c.get("lower")), float(c.get("upper"))
+        if lo <= hi:
+            return (lo + hi) / 2.0, (hi - lo) / 2.0, None
+        return None, None, "form=range lower %s > upper %s" % (_fmt(lo), _fmt(hi))
+    return None, None, ("no interval to widen: need proportion.ci95 or form=range with "
+                        "numeric lower/upper")
+
+
+def _deff_pair_rho(sides, gap):
+    """Smallest rho at which the two widened intervals touch, or None if they never do.
+
+    sides: list of (mean_cluster_size, centre, half_width). Each half-width is multiplied by
+    sqrt(deff(rho)) with deff(rho) = 1 + (m_bar - 1) * rho -- the same first-order design
+    effect SR13 uses for the z statistic, applied to the interval instead of the test.
+    """
+    def reach(rho):
+        return sum(h * math.sqrt(1.0 + (m - 1.0) * rho) for m, _, h in sides)
+    if reach(DEFF_RHO_MAX) < gap:
+        return None
+    lo, hi = 0.0, DEFF_RHO_MAX
+    for _ in range(DEFF_BISECT_N):
+        mid = (lo + hi) / 2.0
+        if reach(mid) < gap:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2.0
+
+
+def check_deff_pair(c, claims, blockers, warns, notes):
+    """IC5: two claims quoting intervals, plus the rho at which they stop separating.
+
+    "The intervals do not overlap" is the ledger's most common stand-in for "the difference is
+    significant". Under clustering both intervals widen, so that shortcut dies earlier than the
+    test does. This recomputes the crossing point instead of asserting a direction.
+
+    Each side needs its own mean cluster size, because the two groups rarely share one. The
+    counts on `independence` describe the pooled design (that is what IC2 uses for the z
+    statistic); compare.self_units/self_obs and compare.other_units/other_obs override them per
+    side when the ledger knows the split, e.g. 37 papers of 487 citations on this side against
+    20 papers of 1455 on the other, pooled to 57 and 1942.
+    """
+    ind = c.get("independence")
+    if not isinstance(ind, dict):
+        return
+    cmp_ = ind.get("compare")
+    if cmp_ is None:
+        return
+    if not isinstance(cmp_, dict):
+        blockers.append("independence.compare must be an object with claim_id, n_units, n_obs")
+        return
+    other_id = cmp_.get("claim_id")
+    if not other_id:
+        blockers.append("independence.compare without claim_id: cannot tell which claim is the "
+                        "other side of the pair")
+        return
+    other = None
+    for x in claims:
+        if x.get("id") == other_id:
+            other = x
+            break
+    if other is None:
+        blockers.append("independence.compare.claim_id=%r: no such claim in this file (a paired "
+                        "sensitivity needs both sides declared here)" % other_id)
+        return
+    if other is c:
+        blockers.append("independence.compare.claim_id=%r points back at the same claim" % other_id)
+        return
+
+    a_mid, a_half, why_a = _pair_interval(c)
+    b_mid, b_half, why_b = _pair_interval(other)
+    if why_a or why_b:
+        blockers.append("independence.compare cannot widen the pair: %s (this claim) / %s (%s)"
+                        % (why_a or "ok", why_b or "ok", other_id))
+        return
+
+    sides = []
+    for obj, mid, half in ((c, a_mid, a_half), (other, b_mid, b_half)):
+        oi = cmp_ if obj is other else ind
+        if obj is other:
+            nu = cmp_.get("other_units", oi.get("n_units"))
+            no = cmp_.get("other_obs", oi.get("n_obs"))
+        else:
+            nu = cmp_.get("self_units", oi.get("n_units"))
+            no = cmp_.get("self_obs", oi.get("n_obs"))
+        if (not (_num(nu) and _num(no))) or float(nu) <= 0 or float(no) <= 0 or float(no) < float(nu):
+            blockers.append("independence.compare side %s: n_units/n_obs must be positive with "
+                            "n_obs >= n_units (each side needs its own deff)" % obj.get("id"))
+            return
+        sides.append((float(no) / float(nu), mid, half))
+
+    gap = abs(sides[0][1] - sides[1][1])
+    reach0 = sides[0][2] + sides[1][2]
+    if gap <= reach0 + INDEP_TOL:
+        warns.append("independence.compare: the quoted intervals already overlap (centres %.3f "
+                     "and %.3f, half-widths %.3f and %.3f): non-overlap is not what made this "
+                     "difference significant" % (sides[0][1], sides[1][1], sides[0][2], sides[1][2]))
+        return
+
+    rho_pair = _deff_pair_rho(sides, gap)
+    if rho_pair is None:
+        notes.append("independence.compare: even at rho=%.2f the intervals stay apart (gap %.4f pp, "
+                     "reach %.4f pp): non-overlap survives any within-%s correlation"
+                     % (DEFF_RHO_MAX, gap, reach0, ind.get("unit") or "unit"))
+        return
+
+    floor = ind.get("icc_low")
+    if not _num(floor):
+        floor = INDEP_ICC_LOW
+    floor = float(floor)
+    msg = ("independence.compare: the pair stops being separable at rho=%.4f (gap %.4f pp, "
+           "half-widths %.3f/%.3f, mean cluster sizes %.2f/%.2f; centres are interval midpoints, "
+           "widening by sqrt(deff))" % (rho_pair, gap, sides[0][2], sides[1][2],
+                                        sides[0][0], sides[1][0]))
+    if rho_pair < floor:
+        warns.append(msg + ": below the %.2f floor, so judging significance by non-overlapping "
+                     "intervals is more fragile here than the test itself" % floor)
+    else:
+        notes.append(msg)
 
 
 def check_stat_report(c, blockers, warns, notes):
@@ -1608,6 +1764,64 @@ def self_test():
         check_independence(c, bl, wr, nt)
         return bl, wr, nt
 
+    PA = {"k": 7, "n": 487, "ci95": [0.7, 2.9], "ci_method": "wilson"}
+    PB = {"k": 81, "n": 1455, "ci95": [4.5, 6.9], "ci_method": "wilson"}
+    IB = {"unit": "paper", "n_units": 37, "n_obs": 487}
+
+    def pair(ib, prop_a=None, prop_b=None, cmp_=None):
+        A = {"id": "A", "kind": "quant_claim", "proportion": prop_a if prop_a else PA}
+        B = {"id": "B", "kind": "quant_claim", "proportion": prop_b if prop_b else PB}
+        ib = dict(ib)
+        ib["compare"] = cmp_ if cmp_ is not None else {"claim_id": "B", "n_units": 20, "n_obs": 1455}
+        A["independence"] = ib
+        bl, wr, nt = [], [], []
+        check_deff_pair(A, [A, B], bl, wr, nt)
+        return bl, wr, nt
+
+    def rho_of(wr, nt):
+        for m in list(wr) + list(nt):
+            if "rho=" in m:
+                try:
+                    return float(m.split("rho=")[1].split()[0])
+                except Exception:
+                    return None
+        return None
+
+    bl, wr, nt = pair(IB)
+    _r = rho_of(wr, nt)
+    expect("S105 paired intervals: crossing rho recomputed (0.0475)",
+           (not bl) and _r is not None and abs(_r - 0.0475) < 0.002)
+    expect("S106 paired intervals: crossing below the floor -> warning",
+           bool(wr) and "below the 0.10 floor" in wr[0])
+    bl, wr, nt = pair(IB, cmp_={"n_units": 20, "n_obs": 1455})
+    expect("S107 compare without claim_id -> blocker", any("without claim_id" in b for b in bl))
+    bl, wr, nt = pair(IB, cmp_={"claim_id": "Z", "n_units": 20, "n_obs": 1455})
+    expect("S108 compare pointing at a missing claim -> blocker", any("no such claim" in b for b in bl))
+    bl, wr, nt = pair(IB, cmp_={"claim_id": "A", "n_units": 20, "n_obs": 1455})
+    expect("S109 compare pointing back at itself -> blocker", any("points back" in b for b in bl))
+    bl, wr, nt = pair(IB, prop_b={"k": 1, "n": 10})
+    expect("S110 side without an interval -> blocker", any("cannot widen the pair" in b for b in bl))
+    bl, wr, nt = pair(IB, cmp_={"claim_id": "B", "n_units": 20})
+    expect("S111 side without n_obs -> blocker", any("each side needs its own deff" in b for b in bl))
+    bl, wr, nt = pair(IB, prop_b={"k": 5, "n": 100, "ci95": [1.0, 9.0], "ci_method": "wilson"})
+    expect("S112 already overlapping pair -> warning, no rho",
+           bool(wr) and "already overlap" in wr[0] and rho_of(wr, nt) is None)
+    bl, wr, nt = [], [], []
+    check_deff_pair({"id": "A", "independence": {"unit": "paper", "n_units": 5, "n_obs": 50}}, [], bl, wr, nt)
+    expect("S113 no compare block -> silent", not (bl or wr or nt))
+    bl, wr, nt = pair(IB, prop_a={"k": 5, "n": 100, "ci95": [5.0, 5.0], "ci_method": "wilson"},
+                      prop_b={"k": 5, "n": 100, "ci95": [9.0, 9.0], "ci_method": "wilson"})
+    expect("S114 zero-width pair survives any rho", any("stay apart" in m for m in nt))
+
+    bl, wr, nt = pair(IB, cmp_={"claim_id": "B", "self_units": 37, "self_obs": 487,
+                                "other_units": 20, "other_obs": 1455})
+    expect("S115 per-side counts override the pooled ones",
+           (not bl) and rho_of(wr, nt) is not None and abs(rho_of(wr, nt) - 0.0475) < 0.002)
+    bl, wr, nt = pair(IB, cmp_={"claim_id": "B", "self_units": 487, "self_obs": 487,
+                                "other_units": 1455, "other_obs": 1455})
+    expect("S116 one citation per paper on both sides -> pair never fails",
+           any("stay apart" in m for m in nt))
+
     def ind_none():
         c = dict(Q_BASE)
         bl, wr, nt = [], [], []
@@ -1701,6 +1915,7 @@ def main():
         else:
             blockers, warns, notes = ["unknown kind: %s" % kind], [], []
         check_distribution(c, blockers, warns, notes)
+        check_deff_pair(c, claims, blockers, warns, notes)
 
         status = "unsupported" if blockers else ("supported_with_warnings" if warns else "supported")
         worst = max(worst, 2 if blockers else (1 if warns else 0))
