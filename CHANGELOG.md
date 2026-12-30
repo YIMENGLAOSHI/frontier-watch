@@ -1,3 +1,21 @@
+## 2026-12-30 — 协议索引 v0.5.20 ／ protocol_check v0.4.8：阈值检验的算术复算（SR12）
+
+> 协议索引 v0.5.19 → v0.5.20；`tools/protocol_check.py` v0.4.7 → v0.4.8。
+
+**换了一个形态。** 上一轮让 `stat_report` 第一次在真实台账上跑（两组比较），这一轮换到审计仓更常见的句式：「实测 X，判据 Y，结论 PASS」。`medimaging-audit/docs/RESULTS.md` 第 10 行原样写着 `| J1b PC 三材料分类正确率 | ≥ 90% | **100%**（60/60） | PASS |`。这种结论此前只能进 `quant_claim`，阈值躺在 `derivation` 的散文里，p 值根本不存在。
+
+**先把等价性这条路的形态量清楚了。** `check_stat` 里 `conclusion=null` 要求 `equivalence_margin`，看起来是个现成的缺口。但 55 条真实 claim 全字段扫描：`conclusion`、`equivalence_margin`、`TOST` 零命中，`无差异/不显著/等价` 三词也零命中。审计仓只登记有数字的结论，「没发现问题」写在 README 里不进台账。**所以不扩等价性规则**——写了也只是自测里构造用例在跑，记为 `OBS-007`，等真有仓把它登记成 claim 再启用 TOST 算术。
+
+**SR12 落在有真实数据的三件事上。** 阈值 `p0` 必须是 `(0,1)` 的比率；`point` 确为 `(k/n − p0)×100` 时，差值区间不得含 0（含 0 意味着阈值没被拒绝，不能读成「优于 Y」）；`method=exact_binomial` 时 p 值必须等于精确尾概率，相对容差 5%。近似法只 warn 不阻断——近似有多种实现，阻断会误伤；但把近似值标成精确是 blocker。
+
+**第一条真实数据：medimaging J1b。** 新 `stat_test` 记 `60/60 对 90%`：精确单侧 `p = 0.9^60 = 0.00179701`，正态近似给 `0.004912`，**差 2.73 倍**——这就是 `method` 不能默认的原因。差值区间 `[5.13, 10]` 个百分点（由该条 CP 区间 `[95.13, 100]` 减 90），不含 0。MDE 不用声明的，用反算的：`k_crit=59`、实际检验水平 1.38%、80% power 需真实正确率 98.624%，即 **8.624 个百分点**，实测 10 个百分点刚越线。本地 `verdict=supported`，无 blocker 无 warning。
+
+**逐项改坏证明三条真接在这条上。** `p0=1.2`→SR12a 拦；`p_value` 改成正态近似值→SR12c 拦；差值下界改 `-1`→SR12b 拦；`k=61`→定义域拦；`method=normal_approx` 留着近似值→只 warn；去掉 `method`→warn；`point=8.0`→SR7 与「不是差值」同时触发，两条规则不互相遮蔽。
+
+**影响面。** 13 仓 55 条 claim，v0.4.7 与 v0.4.8 逐条比对 verdict、blocker 列表、warning 计数：**零差异**（存量台账没有一条写 `test.p0`，SR12 静默跳过）。自检 75 → **82 条断言，82 ok / 0 failed**（S75–S81，计数下限 70 → 81）。`medimaging-audit` 7 → 8 条 claim，门禁仍 `pass_with_warnings`，两条 warning 都来自既有 `kind=general` 条目。既有 `cm1-j1b-class-acc` 一字未动，新条目在 `note` 里与它互相指认，避免被读成同一结论登记两次。
+
+新增 `docs/109-threshold-test-recompute.md`、新观察 `OBS-007`；`STAT-006` 追加 `v0_7_checks` 与 `v0_7_first_real`。变异测试仍未做成，替代证据是逐条探针表与手算数字的人工比对，强度低于变异测试，如实记录。
+
 ## 2026-12-30 — 协议索引 v0.5.19 ／ protocol_check v0.4.7：第一条真实 stat_test，以及 SR5 的绕过
 
 > 协议索引 v0.5.18 → v0.5.19；`tools/protocol_check.py` v0.4.6 → v0.4.7。
