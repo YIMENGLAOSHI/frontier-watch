@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.18",
+  "version": "v0.5.19",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -406,7 +406,7 @@
           "unreported_tests",
           "budget_price_date"
         ],
-        "tool_version": "v0.4.6",
+        "tool_version": "v0.4.7",
         "v0_5_checks": [
           "ci_contains_point_estimate",
           "ci_level_vs_alpha",
@@ -425,7 +425,15 @@
           "proportion_ci_method_recomputed"
         ],
         "v0_6_doc": "docs/107-stat-proportion.md",
-        "v0_6_note": "比例型结论（k/n + 自述区间）可闭式复算：Wilson/normal/Agresti-Coull 全量，Clopper-Pearson 仅全成功或全失败；容差 0.15pp 来自一位小数舍入。13 仓 57 条 claim 中 0 条 stat_test，故 v0.4.5 的 stat_report 八项在真实台账上空转，v0.4.6 换到真实存在的形态上，命中 4 条。"
+        "v0_6_note": "比例型结论（k/n + 自述区间）可闭式复算：Wilson/normal/Agresti-Coull 全量，Clopper-Pearson 仅全成功或全失败；容差 0.15pp 来自一位小数舍入。13 仓 57 条 claim 中 0 条 stat_test，故 v0.4.5 的 stat_report 八项在真实台账上空转，v0.4.6 换到真实存在的形态上，命中 4 条。",
+        "first_real_stat_test": {
+          "repo": "materials-ria-audit",
+          "claim": "laundering-random-vs-control-gap",
+          "design": "two-proportion, 81/1455 vs 7/487",
+          "result": "diff 4.1296pp, z=3.7926, p=1.49e-4, Newcombe 95% CI [2.2902, 5.6247]pp",
+          "doc": "docs/108-stat-test-and-cluster-bypass.md",
+          "limit": "引用按论文聚簇（37/20 篇），逐簇计数未落盘，i.i.d. 标准误导致 p 偏乐观；SR5 不声明即静默"
+        }
       },
       "implemented": true
     }
@@ -487,7 +495,7 @@
       "tools/repro_bounds.py",
       "tools/passk_interval.py"
     ],
-    "version": "v0.4.6"
+    "version": "v0.4.7"
   },
   "claim_kinds": {
     "agent_eval": "EVAL-005",
@@ -736,6 +744,23 @@
       "next_trigger": "只在同时满足两条时才做表格均值复算器：能自动取得带列结构的真实台账（可解析出列与均值单元格），且有两例以上真实台账需要复算。在此之前由人工复核承担。",
       "distinct_from": "OBS-004 是字段可以填假值（声明与事实脱钩）；OBS-005 是所有字段都真、算术也自洽，但算的对象选错了——不是检查不到，是检查的对象不对。",
       "resolution": "v0.4.5 只做能复算的八项，不设最小簇数、MDE 数值、效应量下限；表格均值复算与多轮采样口径记为观察，不进协议。"
+    },
+    {
+      "id": "OBS-006",
+      "title": "该聚簇而没声明聚簇：SR5 只在声明后生效，不声明即静默通过",
+      "doc": "docs/108-stat-test-and-cluster-bypass.md",
+      "date": "2026-12-30",
+      "status": "recorded",
+      "seen_in": [
+        "materials-ria-audit protocols/claims.json 新增 stat_test `laundering-random-vs-control-gap`",
+        "results/RETRACTION_LAUNDERING_STUDY.md 第 19–22 行：37 篇/487 条、20 篇/1455 条"
+      ],
+      "mechanism": "SR5 的触发条件是 claim 里已经出现 clusters 或 cluster_key。声明了才检查（缺 se_method 拦、iid 拦、cluster_robust 放行），不声明则整条规则不执行。真实材料正属此类：487 条引用分布在 37 篇撤稿论文下、1455 条分布在 20 篇下，引用在论文内正相关，合并标准误低估不确定性，p=1.49e-4 偏乐观；而台账只有论文总数与引用总数，没有逐论文的引用数与披露数，本仓算不出聚簇标准误。结果是「什么都不声明」比「老实声明」更容易过门禁。",
+      "consequence": "门禁能保证的是「说清了自己用了什么假设」，不能保证「用对了假设」；因此这条 claim 登记为 supported，但其 p 值必须以 note 形式带上「i.i.d. 假设、偏乐观」的标注，不得单独引用 p 值。",
+      "why_not_checkable": "判「是否存在聚簇」需要知道数据的生成单位（一篇论文下有多少条引用），现有 evidence 只有总数；词表启发式（同时出现「N 篇」与「M 条」即 warn）会误伤「统计 487 条新闻」这类表述，且拿不到簇数，无法让检查前进一步。",
+      "next_trigger": "某仓 evidence 落盘逐簇计数表（每篇论文的引用数与披露数）时，SR5 升级为：给了簇级计数就必须报簇数与簇内相关处理，并闭式复算设计效应 deff 与聚簇校正有效样本量，区间改按簇校正；校正后区间若不排除 0，claim=clean 降级。",
+      "distinct_from": "OBS-004 是字段可填假值（声明与事实脱钩）；OBS-005 是算术自洽但对象选错；OBS-006 是规则只在声明后生效，不声明即绕过——属覆盖缺口，字段全真、算术全对，缺的是分组粒度。",
+      "resolution": "本轮不扩规则：只把 design.se_method 也纳入识别（v0.4.7，避免把「写在 design 里」误判为没写），并记录触发条件。"
     }
   ],
   "quant_claim_forms": {
