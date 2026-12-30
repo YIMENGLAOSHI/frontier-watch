@@ -1,14 +1,3 @@
----
-AIGC:
-    Label: "1"
-    ContentProducer: 001191440300708461136T1XGW3
-    ProduceID: 577767eaf11c5fff5aa49c15a3292af0_6ba431f6039711f292fc5254008d8a86
-    ReservedCode1: 2pR9vwgJ97wlCM37exAXmxyBbYk8ouUdtuR0SBlxGjNg6nhaYGA5Msis5tMyVxYWHkwKf7jilpY8sPVvOdR2yobzomnyeUcUyOgdjCU/GiQ0m5W5T8CW5qe208fZmbh0BsBwVBVQ3jDhnnboDo7vOTGN9Osrul+Os+s8iPEI8z5Pw46X9fHHl9K5Yew=
-    ContentPropagator: 001191440300708461136T1XGW3
-    PropagateID: 577767eaf11c5fff5aa49c15a3292af0_6ba431f6039711f292fc5254008d8a86
-    ReservedCode2: 2pR9vwgJ97wlCM37exAXmxyBbYk8ouUdtuR0SBlxGjNg6nhaYGA5Msis5tMyVxYWHkwKf7jilpY8sPVvOdR2yobzomnyeUcUyOgdjCU/GiQ0m5W5T8CW5qe208fZmbh0BsBwVBVQ3jDhnnboDo7vOTGN9Osrul+Os+s8iPEI8z5Pw46X9fHHl9K5Yew=
----
-
 # 103 非单值型结论没有对应 kind
 
 > 本文原题「分级分布型结论没有对应 kind」，只覆盖第一例。截至第三例，实际缺口是「结论的载体不是单值」：分布表、单条计数、区间/双端三种形态都没有承载字段，而六个 kind 都按单值或统计量设计。标题随之扩大，`OBS-001` 编号保持不变，避免索引断裂。
@@ -74,8 +63,6 @@ AIGC:
 - 完全不被记录，则「引擎在已知答案上通过」这一事实没有留下痕迹
 
 当前的处置是后者：只写进 `zero_claim_reason` 的说明，不占一条 claim。若将来出现第二个仓也做同类的引擎自检，应考虑给它一个独立字段（例如 `tool_self_check`），而不是塞进业务台账。
-*（内容由AI生成，仅供参考）*
-
 ## 第二个案例：清单计数
 
 复核 `medimaging-audit` 的 28 条候选时，补登记了两条被漏掉的结论：
@@ -118,10 +105,22 @@ AIGC:
 
 分布表能靠文本解析，因为 `R0 ×5` 与编号列表在同一张表里；单条计数无从算起；而区间的两个数和派生量都在正文里，反算一次即可验：
 
-| 来源编号 | 前值 → 后值 | 声明改善 | 反算 `(a−b)/a` | 结果 |
+| 来源编号 | 前值 → 后值 | 台账声明的派生量 | 反算 `(a−b)/a` | 结果 |
 |---|---|---|---|---|
-| N-16-11 | 1.50 → 1.27 | 15.3% | 15.333% | 一致 |
-| N-16-13 | 1.45 → 1.18 | 18.6% | 18.621% | 一致 |
+| N-16-11 | 1.50 → 1.27 | 改善 15.3%（PUE） | 15.333% | 一致，且属同一量 |
+| N-16-13 | 1.45 → 1.18 | 无 PUE 派生量；18.6% 是**训练吞吐**增益 | 18.621% | 数值巧合，见下节订正 |
+
+#### 订正：N-16-13 的 18.6% 是吞吐，不是 PUE
+
+上一稿把 N-16-13 写成「声明改善 18.6%、反算 18.621%、一致」，这是**错的**。台账原文（`ledger/data_audit.csv`）是：
+
+> N-16-13 | 天翼云 20 台 8 卡 H100 | 改造前后 PUE/吞吐 | PUE 1.45→1.18、训练吞吐 +18.6% | 自身改造前后对照
+
+18.6% 属于**训练吞吐**。PUE 从 1.45 到 1.18 的降幅是 18.621%，原文从未声明过这个数——它只是与被误读的那个数字相差 0.021 个百分点。
+
+这正是重算检查的盲区：`(1.45−1.18)/1.45 = 18.621%` 确实算得出来，也确实「对得上」18.6%，但这个 18.6% 讲的是另一个量。**一次对得上的反算不构成证据，除非先确认被反算的数字属于同一个量。** 数值巧合比算错更难发现，因为它通过了全部算术检查。
+
+由此定下 `form=pair` 的第三个必填项：`delta_pct` 必须配 `delta_metric`（这个派生量属于哪个量）。`delta_metric` 与 `unit` 不一致只降级为 warning，因为口径名可以合法不同（如 `unit: "% (训练吞吐提升)"` 与 `delta_metric: "训练吞吐"`）；能机器判的是「作者被迫说出它属于哪个量」，不是「他说得对不对」。
 
 但 `quant_claim` 的字段只有 `value` 与 `unit`，把 1.26 塞进去之后，机器**无法区分**「实测就是 1.26」和「区间上界是 1.26」。N-16-12 的 `quote_scope` 写了「不可把上界当典型值」，那是自然语言约定，不是字段约束——删掉那句，门禁不会有任何反应。这与 `reconciled=false` 必须绑 `can_be_quoted=false` 是同一类问题，只是这次连用来绑定的字段都还没有。
 
@@ -147,6 +146,28 @@ AIGC:
 2. **三形态的不变量互不相同**：守恒检查只对分布表有意义，覆盖规则只对计数有意义，端点序与派生量反算只对区间有意义。合并成一个 kind 会变成万能字段桶，重演 `general` 降级为「不算结论」的老路
 3. **区间不必走新 kind**：端点序与派生量反算是纯算术，不需要第七个 kind，只需在 `quant_claim` 上补两三个可选字段。代价比开新 kind 小得多，也更符合「能写成 CI 检查的才进协议」
 
+## 落地：`form=range` / `form=pair`（v0.4.4）
+
+区间形态是三个形态里唯一「能算但没地方算」的，也是唯一会算出假结论的。既然 `ai-compute-audit` 已有三行实例，先在 `quant_claim` 上补可选字段，不开新 kind。`tools/protocol_check.py` v0.4.4 实装：
+
+| 字段 | 必填条件 | 检查 |
+|---|---|---|
+| `form` | 出现任一 `lower`/`upper`/`from`/`to` 时**必填** | 缺声明直接 blocker，不默认成任何一种 |
+| `form=range` | 需 `lower` + `upper` | 端点序（`lower <= upper`）、`value` 落在区间内、**禁止**出现 `delta_pct`/`delta_formula` |
+| `form=pair` | 需 `from` + `to` | `from != to`、`value` 必须是某一端、`from=0` 时相对变化量无定义 |
+| `delta_pct` + `delta_formula` | 成对出现 | 公式枚举 `(from-to)/from` 与 `(to-from)/from`；反算误差 > 0.1pp 为 blocker |
+| `delta_metric` | 有 `delta_pct` 时必填 | 与 `unit` 不匹配降级为 warning |
+
+**为什么 `delta_pct` 要配 `delta_formula`**：`(from−to)/from` 与 `(to−from)/from` 只差一个符号，只给百分比无法判断是「降 15.3%」还是「升 15.3%」。让作者写出公式，等于让符号约定显式化。
+
+**为什么 `range` 里禁止 `delta`**：范围方向无意义。N-16-12 按 from/to 算得 `(1.18−1.26)/1.18 = −6.78%`，这条结论原文不存在。禁止是最省事的实现——不需要判断方向对不对，只需要它别出现。
+
+**自检 15 → 31 条**，新增覆盖：端点字段缺 `form`、端点逆序、`value` 越界、`range` 带 `delta`、`pair` 缺端点、`pair` 反算误差、缺 `delta_formula`、缺 `delta_metric`、`delta_metric` 与 `unit` 不符、`from==to`、未知 `form`、`value` 非端点、`from=0`。首跑一处失败：断言计数下限写成 `>= 31` 而当时只有 30 条——与 `eval_validity.py` 的 `S46` 同类，是断言自己算错自己。
+
+**回归**：13 仓 51 条存量 claim 用 v0.4.3 与 v0.4.4 各跑一遍，`verdict` 与 blocker 列表逐仓一致，零差异。此前量过影响面——51 条 claim 的字段集合里没有任何一条用过端点字段，所以这次加检查不构成破坏性变更。
+
+**仍不可机器判定**：`delta_metric` 是自述字段（与 `eval_total_source`、`dp_epsilon` 同源）；口径名与 `unit` 的字符串匹配只能做软检查；开闭区间（`(1.18, 1.26]`）还没有声明位置；区间是否来自多柜多月的包络仍靠 `derivation` 自由文本。
+
 ## 三形态对照
 
 | | 案例 | 载体 | 可机器检查的不变量 | 缺的东西 |
@@ -166,7 +187,7 @@ AIGC:
 | 形态 | 第二例出现后做什么 | 是否需要新 kind |
 |---|---|---|
 | 分布表 | `claim_scan.py` 附加提示：同表计数与编号列表比对（守恒 / 互斥 / 穷尽） | 否 |
-| 区间 / 双端 | 先强制声明 `range` / `pair`，再做端点序与派生量反算 | 否，`quant_claim` 补可选字段即可 |
+| 区间 / 双端 | **已落地**（v0.4.4）：`form=range`/`pair` + 端点序 + 反算 + `delta_metric` | 否，`quant_claim` 补可选字段 |
 | 单条计数 | 不做检查器，只做人工覆盖复核 | 否 |
 
 原写法的问题是一个触发条件把另外两个形态永久挡住：只要没有第二张分布表，区间形态就得一直等，而它恰恰是三例里最容易做成纯算术检查的。
