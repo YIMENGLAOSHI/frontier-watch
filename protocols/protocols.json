@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.21",
+  "version": "v0.5.22",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -406,7 +406,7 @@
           "unreported_tests",
           "budget_price_date"
         ],
-        "tool_version": "v0.4.9",
+        "tool_version": "v0.4.10",
         "v0_5_checks": [
           "ci_contains_point_estimate",
           "ci_level_vs_alpha",
@@ -468,6 +468,24 @@
           "failed": "D1（R0 标 5 列 6 个编号）、D2（5+3+1+1=10 ≠ 11），已由 known_inconsistency.expects 声明并降级为 warn",
           "passed": "D3（6+3+1+1=11 = 标题 11）、D4、D5、D6（并集恰为 S-01–S-11）",
           "fix_suggested": "把第 18 行「R0 ×5」改为「R0 ×6」即全表自洽；本仓不改被审计对象原文数字"
+        },
+        "v0_9_checks": [
+          "independence_units_and_obs_domain",
+          "critical_icc_recomputed",
+          "assumed_icc_correction",
+          "unknown_cluster_structure_visible"
+        ],
+        "v0_9_doc": "docs/111-independence-sensitivity.md",
+        "v0_9_note": "SR13 不要求簇稳健标准误，而是问结论依赖什么：deff(rho)=1+(m_bar-1)rho，临界 rho*=(z/z_alpha)^2-1 除以 (m_bar-1)。一阶展开只保留 rho 一次项，属量级判断。ICC_LOW=0.10 是外部经验值、必须带 icc_reference；不设簇数下限（42 簇是经验法则，设成阈值会制造合规线）。IC4 允许 unknown_reason 替代计数，但只 warn 且常驻，避免「沉默通过」与「查过没问题」在输出里无法区分",
+        "v0_9_first_real": {
+          "repo": "materials-ria-audit",
+          "claim": "laundering-random-vs-control-gap",
+          "independence": "n_units=57（37+20 篇）、n_obs=1942、unit=论文",
+          "result": "m_bar=34.07、z=3.7926、deff*=3.7444、rho*=0.0830；代回 deff(0.0830)=3.7444、z_adj=1.9600、p_adj=0.0500",
+          "reading": "簇内相关达 10% 时该 4.13pp 差异即不显著（rho=0.10 → deff 4.31 → p 0.0676）",
+          "verdict": "pass_with_warnings（新增 1 条 warning）",
+          "second_real": "medimaging-audit cm1-j1b-exceeds-threshold 用 unknown_reason：原文未说明 60 例是否 60 次独立噪声实现，不猜 n_units=60；新增常驻 warning",
+          "doc": "docs/111-independence-sensitivity.md"
         }
       },
       "implemented": true
@@ -530,7 +548,7 @@
       "tools/repro_bounds.py",
       "tools/passk_interval.py"
     ],
-    "version": "v0.4.9"
+    "version": "v0.4.10"
   },
   "claim_kinds": {
     "agent_eval": "EVAL-005",
@@ -819,9 +837,26 @@
       "mechanism": "SR5 的触发条件是 claim 里已经出现 clusters 或 cluster_key。声明了才检查（缺 se_method 拦、iid 拦、cluster_robust 放行），不声明则整条规则不执行。真实材料正属此类：487 条引用分布在 37 篇撤稿论文下、1455 条分布在 20 篇下，引用在论文内正相关，合并标准误低估不确定性，p=1.49e-4 偏乐观；而台账只有论文总数与引用总数，没有逐论文的引用数与披露数，本仓算不出聚簇标准误。结果是「什么都不声明」比「老实声明」更容易过门禁。",
       "consequence": "门禁能保证的是「说清了自己用了什么假设」，不能保证「用对了假设」；因此这条 claim 登记为 supported，但其 p 值必须以 note 形式带上「i.i.d. 假设、偏乐观」的标注，不得单独引用 p 值。",
       "why_not_checkable": "判「是否存在聚簇」需要知道数据的生成单位（一篇论文下有多少条引用），现有 evidence 只有总数；词表启发式（同时出现「N 篇」与「M 条」即 warn）会误伤「统计 487 条新闻」这类表述，且拿不到簇数，无法让检查前进一步。",
-      "next_trigger": "某仓 evidence 落盘逐簇计数表（每篇论文的引用数与披露数）时，SR5 升级为：给了簇级计数就必须报簇数与簇内相关处理，并闭式复算设计效应 deff 与聚簇校正有效样本量，区间改按簇校正；校正后区间若不排除 0，claim=clean 降级。",
+      "next_trigger": "某仓 evidence 落盘逐簇计数表（每篇论文的引用数与披露数）时，SR5 升级为真正的簇稳健复算：须报簇数与簇内相关处理，闭式复算 deff 与聚簇校正有效样本量，区间改按簇校正；校正后区间若不排除 0，claim 降级。在此之前由 SR13 承担敏感性申报（v0.4.10），但 SR13 只在声明 independence 后生效——删声明即回 pass，账要记着。",
       "distinct_from": "OBS-004 是字段可填假值（声明与事实脱钩）；OBS-005 是算术自洽但对象选错；OBS-006 是规则只在声明后生效，不声明即绕过——属覆盖缺口，字段全真、算术全对，缺的是分组粒度。",
-      "resolution": "本轮不扩规则：只把 design.se_method 也纳入识别（v0.4.7，避免把「写在 design 里」误判为没写），并记录触发条件。"
+      "resolution": "本轮不扩规则：只把 design.se_method 也纳入识别（v0.4.7，避免把「写在 design 里」误判为没写），并记录触发条件。",
+      "doc_latest": "docs/111-independence-sensitivity.md",
+      "sensitivity_resolved": {
+        "tool": "tools/protocol_check.py v0.4.10",
+        "field": "independence（不触发 SR5 的 clusters/cluster_key）",
+        "what_it_does": "不问标准误对不对，改问结论依赖什么：只声明 n_units 与 n_obs 即可闭式反算临界簇内相关 rho*",
+        "formula": "deff(rho)=1+(m_bar-1)rho; rho*=(deff*-1)/(m_bar-1), deff*=(z/z_alpha)^2",
+        "first_real": "materials-ria-audit 57 篇 / 1942 条 -> rho*=0.0830，低于 0.10 经验下限即 warn；rho=0.10 时 p 由 1.49e-4 升到 0.0676",
+        "second_real": "medimaging-audit 用 unknown_reason 声明簇结构不可知（原文未说 60 例是否独立），常驻 warn，不填猜的 n_units",
+        "not_resolved": "P7 探针：删掉 independence 声明即回到 pass —— 规则仍只在声明后生效，「沉默优于老实声明」的机制没被消灭，只是把偏乐观从散文变成一个可比的数字",
+        "threshold_discipline": "ICC_LOW=0.10 来自外部经验值且必须带 icc_reference；不设簇数下限（42 簇经验法则只作方向性说明）",
+        "still_not_checkable": [
+          "proportion 的 Wilson 区间同样按 i.i.d. 算，但其 claim 无 p 值，IC2 无法反解 z",
+          "逐簇计数表落盘后仍应升级为真正的簇稳健复算，rho* 只是敏感性"
+        ],
+        "self_test": "95 -> 105 assertions, 105 ok",
+        "regression": "13 repos / 55 claims: 零差异"
+      }
     },
     {
       "id": "OBS-007",
