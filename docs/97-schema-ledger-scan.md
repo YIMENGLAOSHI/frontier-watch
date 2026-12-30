@@ -1,14 +1,3 @@
----
-AIGC:
-    Label: "1"
-    ContentProducer: 001191440300708461136T1XGW3
-    ProduceID: 577767eaf11c5fff5aa49c15a3292af0_c3474d6e025011f2b8f452540038ca45
-    ReservedCode1: 4qu2CUcyKRHgQQtrALSDOvbuUuFhRzBXBE5wPmmBzoG6LCy94QE1PbZPwTdEdWsnfs8D0pVVerNQu0qzbSn2ikjYPPQyhmkWJtejEv/QgGPXdL89Nr7xRm7dVoAEiME8YnnRalzwISIkImld7W1MQ3XIY6YMk2bs9HgQ82pvDYTqIkHpaW68GgDmrKE=
-    ContentPropagator: 001191440300708461136T1XGW3
-    PropagateID: 577767eaf11c5fff5aa49c15a3292af0_c3474d6e025011f2b8f452540038ca45
-    ReservedCode2: 4qu2CUcyKRHgQQtrALSDOvbuUuFhRzBXBE5wPmmBzoG6LCy94QE1PbZPwTdEdWsnfs8D0pVVerNQu0qzbSn2ikjYPPQyhmkWJtejEv/QgGPXdL89Nr7xRm7dVoAEiME8YnnRalzwISIkImld7W1MQ3XIY6YMk2bs9HgQ82pvDYTqIkHpaW68GgDmrKE=
----
-
 # 97 越规范的台账越扫不出来：按 schema 判定替代字符串特征
 
 ## 症状
@@ -114,4 +103,3 @@ CSV 路径回归：`fx_ss2` 夹具 11 条候选、2 个台账，与 v0.6.0 一�
 
 台账越规范越扫不到，说明缺的不是更多的正则，是**读结构的能力**。
 但读结构必须知道结构长什么样——所以下一步不是继续加关键词，是去把 13 个仓的台账 schema 逐个看一遍。
-*（内容由AI生成，仅供参考）*
