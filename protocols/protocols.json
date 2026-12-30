@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.14",
+  "version": "v0.5.15",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -552,7 +552,7 @@
       "evidence": "直接调用 classify()：上述三条文本全部返回 None；同仓带百分号的偏差句全部被扫到",
       "consequence": "候选清单系统性偏向相对量。leo-constellation-audit 最重要的 wanxing-total-38k（38000 颗）从未出现在候选里，是人工登记的",
       "why_not_fixed": "加量级信号会全仓重算召回（当前 131 条，增量未知可能数倍）；误报风险高于百分比；VALUE_KEYS/UNIT_KEYS 已有按猜测列清单、合成夹具全过而真实台账未校准的教训",
-      "next_trigger": "若新候选出现单位漏配（帧/人/kW·h 变体/元每 Wh 单价），先按本轮方法量增量再扩单位表；扩表即全仓重算，不做无实测的扩表",
+      "next_trigger": "单位表不按推测清单扩：仅当出现「单位明确、确为审计结论量、且被扫描器漏掉」的具体实例（须给出仓/文件/行号/原文与判为结论量的理由）才单点扩表，并同跑 13 仓全量回归给出逐仓 verdict 差异；帧/人/kW·h/元每Wh 本身不构成触发条件",
       "distinct_from": "OBS-001 是装不下（扫到了但没有 kind 能承载非单值形态），OBS-002 是没扫到（连候选都不是）",
       "resolution": {
         "fixed_in": "tools/claim_scan.py v0.8.2 (commit c3b29fd)",
@@ -572,6 +572,30 @@
         "self_test_assertions": 41,
         "remaining_noise": "2 条，均为「金额 + 量级」同时命中的预算行",
         "follow_up": "13 仓候选基线由 131 条更新为 160 条；leo-constellation-audit(+9) 与 surgical-robot-audit(+5) 需按新候选重扫"
+      },
+      "unit_table_measurement": {
+        "date": "2026-12-30",
+        "method": "离线语料法：按 claim_scan 同一筛选规则缓存 13 仓 114 个文件（每仓 md<=14、表格/JSON<=20），离线跑基线复现 160 条候选，与在线基线计数一致；再在同一缓存上替换 MAGNITUDE 比对候选集合",
+        "baseline": 160,
+        "conservative_units": ["帧/秒", "fps", "帧", "Wh", "元/Wh", "美元/Wh", "元/kWh", "元/W", "元/瓦", "TOPS", "PFLOPS", "TFLOPS", "套", "座", "枚", "人天", "人月", "nm", "μm"],
+        "conservative_candidates": 164,
+        "conservative_new": 4,
+        "conservative_delta_pct": 2.5,
+        "conservative_new_items": [
+          "eda-coverage-audit/ledger/claims.csv:9 合成 EDA 全球领先（负对照 J1）",
+          "evtol-cost-audit/ledger/claims.csv:8 E20 5 座 200 km 航程",
+          "semi-equip-audit/ledger/claims.csv:8 刻蚀/薄膜覆盖 7/14nm",
+          "semi-equip-audit/ledger/claims.csv:11 国产设备受限 14nm 以下"
+        ],
+        "aggressive_units_added": ["人", "人次", "条", "项", "次", "篇", "GB", "TB", "kg", "吨", "年", "月", "天", "小时"],
+        "aggressive_candidates": 228,
+        "aggressive_new": 68,
+        "aggressive_delta_pct": 42.5,
+        "aggressive_noise_examples": ["README 文件清单：8 条主张 / 11 项 unittest / 26 条评分", "预算表：0.5 人日、2 人 x 1 人日", "结果表单元格：140 kg -> 32.0 km", "方法叙述：数月级运行数据、1 条 -> UNRELIABLE"],
+        "verdict": "不扩单位表",
+        "why_not_extended": "保守扩展 4 条新增全部落在 ledger 台账输入行（被审计对象的技术节点与构型参数），零条审计结论；激进扩展 68 条以仓库结构计数、工时、规格值为主。区分参数/计数与结论量靠语义角色而非单位形态，写不成 schema 也无法做成 CI 检查，按纪律只记录为观察",
+        "not_a_fix": "tools/claim_scan.py 仍为 v0.8.2，未改代码；两套扩展均为一次性对比实验",
+        "boundary": "离线语料每仓有上限，非 13 仓全文件，漏配若只存在于未缓存文件则本轮测不到"
       }
     },
     {
