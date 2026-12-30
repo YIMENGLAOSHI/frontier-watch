@@ -15,6 +15,9 @@ assertions. v0.4.0 adds four checks that were previously only prose:
   7. proportion arithmetic - when a ledger gives k of n, the rate, the complement and the quoted
      interval become recomputable; SR9-SR11 check exactly that, on the shape 54 of the 54 real
      claims actually use (none of them was registered as stat_test)
+  8. clustered se on design - v0.4.7 honours design.se_method as well as ci.se_method; the point
+     is that SR5 only runs once clustering is declared, so undeclared clustering passes silently
+     (see docs/108 and OBS-006)
 
     python tools/protocol_check.py --claims protocols/claims.json [--docs .] [--repo .] [--json]
 
@@ -32,7 +35,7 @@ AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k",
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
 BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
 Z = 1.959963985
-VERSION = "v0.4.6"
+VERSION = "v0.4.7"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 FORM_ENDPOINTS = {"range": ("lower", "upper"), "pair": ("from", "to")}
@@ -683,7 +686,7 @@ def check_stat_report(c, blockers, warns, notes):
         clusters = ci.get("clusters")
         if clusters is None:
             clusters = design.get("cluster_key")
-        se_method = (ci.get("se_method") or "").strip().lower()
+        se_method = (ci.get("se_method") or design.get("se_method") or "").strip().lower()
         if clusters is not None:
             if not se_method or se_method in SE_METHODS_NAIVE:
                 blockers.append("clustered data (%r) with se_method=%r: an i.i.d. standard error "
@@ -1073,6 +1076,9 @@ def self_test():
            b(pr({"k": 7, "n": 487, "maps_to_value": "complement", "ci95": [-1.0, 2.9]},
                 {"value": 98.6}), "outside [0, 100]"))
     expect("S73 absent proportion is silent", pr(None) == ([], [], []))
+    expect("S74 clustered se_method declared on design is honoured",
+           not b(sr({**GOOD_REP, "design": {"cluster_key": "paper", "se_method": "cluster_robust"},
+                     "ci": {**GOOD_REP["ci"], "clusters": 37}}), "understates it"))
     expect("S28 assertion count >= 70", ok + len(fail) >= 70)
 
     print("%s self-test: %d assertions, %d ok, %d failed" % (VERSION, ok + len(fail), ok, len(fail)))
