@@ -1,0 +1,290 @@
+{
+  "version": "v0.1.0",
+  "protocol": "STAT-006",
+  "tool": "tools/protocol_check.py",
+  "tool_version": "v0.4.5",
+  "note": "stat_report 内部算术检查的示例。全部为构造用例，数字不取自任何真实研究，只用来固定规则的判定边界。8 条里 2 条应通过、6 条应被拦截。文件内 stat_test 条数与每条声明的 n_tests 一致，避免触发既有的 file-drawer 检查（那条规则检查同一文件内声明 n_tests=1 却有多条 stat_test）。",
+  "claims": [
+    {
+      "kind": "stat_test",
+      "evidence": {
+        "source": "示例：构造用例，不对应任何真实研究",
+        "grade": "E3"
+      },
+      "multiplicity": {
+        "method": "holm",
+        "n_tests": 8
+      },
+      "power": {
+        "n_per_group": 100,
+        "mde": 2.0
+      },
+      "leak_status": "answered",
+      "id": "sr-clean-paired-bootstrap",
+      "note": "正例：区间含点估计、level=1-alpha、效应量不低于自述 MDE",
+      "stat_report": {
+        "alpha": 0.05,
+        "point": 2.6,
+        "ci": {
+          "method": "paired bootstrap",
+          "level": 0.95,
+          "lower": 1.1,
+          "upper": 4.0
+        },
+        "test": {
+          "name": "McNemar",
+          "p_value": 0.03
+        },
+        "mde_abs": 2.0
+      }
+    },
+    {
+      "kind": "stat_test",
+      "evidence": {
+        "source": "示例：构造用例，不对应任何真实研究",
+        "grade": "E3"
+      },
+      "multiplicity": {
+        "method": "none",
+        "n_tests": 1
+      },
+      "power": {
+        "n_per_group": 100,
+        "mde": 2.0
+      },
+      "leak_status": "answered",
+      "id": "sr-ci-excludes-point",
+      "note": "拦截：区间 [3.0,4.0] 不含点估计 2.6，说明区间与估计描述的不是同一个量",
+      "stat_report": {
+        "alpha": 0.05,
+        "point": 2.6,
+        "ci": {
+          "method": "paired bootstrap",
+          "level": 0.95,
+          "lower": 3.0,
+          "upper": 4.0
+        },
+        "test": {
+          "name": "McNemar",
+          "p_value": 0.03
+        }
+      }
+    },
+    {
+      "kind": "stat_test",
+      "evidence": {
+        "source": "示例：构造用例，不对应任何真实研究",
+        "grade": "E3"
+      },
+      "multiplicity": {
+        "method": "none",
+        "n_tests": 1
+      },
+      "power": {
+        "n_per_group": 100,
+        "mde": 2.0
+      },
+      "leak_status": "answered",
+      "id": "sr-p-out-of-range",
+      "note": "拦截：p=2.93 超出 [0,1]，数学上不可能；同源案例见 2026-12-11 区间算术实录中的 p 值小数点错位",
+      "stat_report": {
+        "alpha": 0.05,
+        "point": 2.6,
+        "ci": {
+          "method": "paired bootstrap",
+          "level": 0.95,
+          "lower": 1.1,
+          "upper": 4.0
+        },
+        "test": {
+          "name": "t",
+          "p_value": 2.93
+        }
+      }
+    },
+    {
+      "kind": "stat_test",
+      "evidence": {
+        "source": "示例：构造用例，不对应任何真实研究",
+        "grade": "E3"
+      },
+      "multiplicity": {
+        "method": "none",
+        "n_tests": 1
+      },
+      "power": {
+        "n_per_group": 100,
+        "mde": 2.0
+      },
+      "leak_status": "answered",
+      "id": "sr-ancova-df-mismatch",
+      "note": "拦截：ANCOVA 单协变量 df 应为 n-groups-cov=116，报告写 117",
+      "stat_report": {
+        "alpha": 0.05,
+        "point": 2.6,
+        "ci": {
+          "method": "paired bootstrap",
+          "level": 0.95,
+          "lower": 1.1,
+          "upper": 4.0
+        },
+        "test": {
+          "name": "F",
+          "p_value": 0.03,
+          "df": 117
+        },
+        "design": {
+          "type": "ancova",
+          "n": 120,
+          "groups": 3,
+          "covariates": 1
+        }
+      }
+    },
+    {
+      "kind": "stat_test",
+      "evidence": {
+        "source": "示例：构造用例，不对应任何真实研究",
+        "grade": "E3"
+      },
+      "multiplicity": {
+        "method": "none",
+        "n_tests": 1
+      },
+      "power": {
+        "n_per_group": 100,
+        "mde": 2.0
+      },
+      "leak_status": "answered",
+      "id": "sr-clustered-iid-se",
+      "note": "拦截：42 个聚簇却用 i.i.d. 标准误，会低估标准误、夸大显著性",
+      "stat_report": {
+        "alpha": 0.05,
+        "point": 2.6,
+        "ci": {
+          "method": "paired bootstrap",
+          "level": 0.95,
+          "lower": 1.1,
+          "upper": 4.0,
+          "clusters": 42,
+          "se_method": "iid"
+        },
+        "test": {
+          "name": "McNemar",
+          "p_value": 0.03
+        }
+      }
+    },
+    {
+      "kind": "stat_test",
+      "evidence": {
+        "source": "示例：构造用例，不对应任何真实研究",
+        "grade": "E3"
+      },
+      "multiplicity": {
+        "method": "none",
+        "n_tests": 1
+      },
+      "power": {
+        "n_per_group": 100,
+        "mde": 2.0
+      },
+      "leak_status": "answered",
+      "id": "sr-effect-below-mde",
+      "note": "拦截：效应 0.004 低于自述 MDE 0.01 却报 p<alpha，显著性不是对这个小效应成立的",
+      "stat_report": {
+        "alpha": 0.05,
+        "point": 0.004,
+        "ci": {
+          "method": "paired bootstrap",
+          "level": 0.95,
+          "lower": 0.001,
+          "upper": 0.008
+        },
+        "test": {
+          "name": "McNemar",
+          "p_value": 0.02
+        },
+        "mde_abs": 0.01
+      }
+    },
+    {
+      "kind": "stat_test",
+      "evidence": {
+        "source": "示例：构造用例，不对应任何真实研究",
+        "grade": "E3"
+      },
+      "multiplicity": {
+        "method": "bonferroni",
+        "n_tests": 8,
+        "alpha_adjusted": 0.00625
+      },
+      "power": {
+        "n_per_group": 100,
+        "mde": 2.0
+      },
+      "leak_status": "answered",
+      "id": "sr-bonferroni-adjusted",
+      "note": "正例：alpha/n_tests=0.05/8=0.00625，与自述 alpha_adjusted 一致",
+      "stat_report": {
+        "alpha": 0.05,
+        "point": 2.6,
+        "ci": {
+          "method": "paired bootstrap",
+          "level": 0.95,
+          "lower": 1.1,
+          "upper": 4.0
+        },
+        "test": {
+          "name": "McNemar",
+          "p_value": 0.003
+        },
+        "mde_abs": 2.0,
+        "multiplicity": {
+          "method": "bonferroni",
+          "n_tests": 8,
+          "alpha_adjusted": 0.00625
+        }
+      }
+    },
+    {
+      "kind": "stat_test",
+      "evidence": {
+        "source": "示例：构造用例，不对应任何真实研究",
+        "grade": "E3"
+      },
+      "multiplicity": {
+        "method": "bonferroni",
+        "n_tests": 8,
+        "alpha_adjusted": 0.01
+      },
+      "power": {
+        "n_per_group": 100,
+        "mde": 2.0
+      },
+      "leak_status": "answered",
+      "id": "sr-bonferroni-misadjusted",
+      "note": "拦截：alpha_adjusted 写 0.01，但 alpha/n_tests=0.05/8=0.00625",
+      "stat_report": {
+        "alpha": 0.05,
+        "point": 2.6,
+        "ci": {
+          "method": "paired bootstrap",
+          "level": 0.95,
+          "lower": 1.1,
+          "upper": 4.0
+        },
+        "test": {
+          "name": "McNemar",
+          "p_value": 0.003
+        },
+        "mde_abs": 2.0,
+        "multiplicity": {
+          "method": "bonferroni",
+          "n_tests": 8,
+          "alpha_adjusted": 0.01
+        }
+      }
+    }
+  ]
+}
