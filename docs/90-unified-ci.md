@@ -1,14 +1,3 @@
----
-AIGC:
-    Label: "1"
-    ContentProducer: 001191440300708461136T1XGW3
-    ProduceID: 577767eaf11c5fff5aa49c15a3292af0_f3bb2c4d00ff11f292fc5254008d8a86
-    ReservedCode1: ykA/ZpMiHLWAT+EcPtY1NRUnl/hMOJxGFyKq/rfjW1JhF0i5vhKmPRrUUMk3qkeAPo87sUYvcl5o45LtcIB1ErqsNmZtg0THr+YekA1dpV/VddNZBriOjSLCzDup5H/hJBLBoqtVPOCCCs1Zg/PZGfOsYXAA6wFJgUMdmYs3HR3yH6ZgqGiPKNe1bdk=
-    ContentPropagator: 001191440300708461136T1XGW3
-    PropagateID: 577767eaf11c5fff5aa49c15a3292af0_f3bb2c4d00ff11f292fc5254008d8a86
-    ReservedCode2: ykA/ZpMiHLWAT+EcPtY1NRUnl/hMOJxGFyKq/rfjW1JhF0i5vhKmPRrUUMk3qkeAPo87sUYvcl5o45LtcIB1ErqsNmZtg0THr+YekA1dpV/VddNZBriOjSLCzDup5H/hJBLBoqtVPOCCCs1Zg/PZGfOsYXAA6wFJgUMdmYs3HR3yH6ZgqGiPKNe1bdk=
----
-
 # 90 统一 CI：EVAL-005 + STAT-006
 
 ## 为什么这两个协议要合并成一道门
@@ -133,7 +122,6 @@ python tools/protocol_check.py --claims protocols/claims.json --docs .
 
 - `pass^k` 的区间只给了"全成功"情形的精确下界；部分成功时需 Clopper-Pearson 完整实现，当前未做。
 - 文档 lint 是行级匹配，跨行表述（"显著"在一行、"提升"在下一行）检不出。
-*（内容由AI生成，仅供参考）*
 
 ## v0.4.0 新增检查（阈值依据见 91）
 
