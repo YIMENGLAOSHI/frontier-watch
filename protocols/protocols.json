@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.23",
+  "version": "v0.5.24",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -406,7 +406,7 @@
           "unreported_tests",
           "budget_price_date"
         ],
-        "tool_version": "v0.4.11",
+        "tool_version": "v0.4.12",
         "v0_5_checks": [
           "ci_contains_point_estimate",
           "ci_level_vs_alpha",
@@ -503,6 +503,21 @@
           "verdict": "laundering-random-98.6 由 supported 变 supported_with_warnings；整卷 verdict 不变",
           "probes": "P2 引用缺失 claim -> blocker；P3 本侧一引用一篇 -> rho* 升到 0.0619；P4 icc_low=0.01 -> 变 note；P5 删 compare -> 回 supported",
           "doc": "docs/112-paired-interval-crossing.md"
+        },
+        "v0_11_checks": [
+          "pair_without_delta_warns",
+          "pair_from_zero_no_division"
+        ],
+        "v0_11_doc": "docs/113-obs003-trigger-recheck.md",
+        "v0_11_note": "OBS-003 的 next_trigger 两条条件均未命中：12 个多 claim 的 evidence 组里没有一组是同一 metric 的成对 range/pair，2 条 form=pair 是不同改造的独立对照（from 1.50 与 1.45）。因此不加 arm 角色字段。只补能补的一半：pair 两端都写了但 delta_pct/delta_formula 都不写，原先只 note（不进 verdict），升为 warn；文案明确「算出来的幅度不是原文结论」，两个方向都列，不猜方向，也不鼓励按巧合值补登",
+        "v0_11_first_real": {
+          "repo": "ai-compute-audit",
+          "claim": "tianyi-pue-145-to-118",
+          "reading": "1.45->1.18 两端都写、幅度整条不写；复算 (from-to)/from = 18.6207%，正是 OBS-003 说的「只取单端丢掉 15.3% 幅度」那一侧",
+          "contrast": "同一 evidence 文件里 immersion-vs-air-pue-15.3 写了 15.3% —— 同量同结构，一条写一条漏",
+          "verdict": "该条 supported -> supported_with_warnings；整卷 verdict 不变（本已有其他 warning）",
+          "doc": "docs/113-obs003-trigger-recheck.md",
+          "not_filled": "原文 N-16-13 的 18.6% 属于训练吞吐，PUE 只给两端 1.45->1.18；PUE 降幅算出来 18.6207% 与吞吐 18.6% 巧合重合，按巧合值补 delta_pct 会让算术校验「确认」一个不属于 PUE 的数字，因此不补，warn 保留"
         }
       },
       "implemented": true
@@ -565,7 +580,7 @@
       "tools/repro_bounds.py",
       "tools/passk_interval.py"
     ],
-    "version": "v0.4.11"
+    "version": "v0.4.12"
   },
   "claim_kinds": {
     "agent_eval": "EVAL-005",
@@ -789,7 +804,7 @@
       "evidence": "13 仓 160 条候选复核：materials-ria-audit 的 claims.json 登了 98.6% 与 6.6%，唯独 94.4% 既未登记也无说明；medimaging-audit 的 unregistered_note 原本只写「判据非结果」，7 条对象宣称无说明",
       "consequence": "少登一侧就能让「不可比 / 改善幅度 / 方向」这些真正被引用的信息消失：94.4% 被当上限引用会得出与原文相反的结论；N-16-11 只取单端会丢掉 15.3% 的改善幅度",
       "why_not_checkable": "成对关系不在 schema 里，机器无法判断两条 claim 属于同一次比较；按 value 相近或同一 evidence 文件配对会产生大量误报（同一报告里通常有多组独立数字）",
-      "next_trigger": "出现可机器判定的成对形态再收：例如同一 evidence 文件内同一 metric 出现成对 range/pair 声明，或 quant_claim 增加 arm 角色字段且真实台账里出现两例以上；在此之前只做人工复核，不设自动检查",
+      "next_trigger": "出现可机器判定的成对形态再收：两条 claim 的 unit 必须落在同一 quantity、且 from/to 之一相同（同一次改造的不同臂），才算「同一 metric 成对声明」——当前 2 条 pair 的 from 为 1.50/1.45，不同，不计入。或 quant_claim 增加 arm 角色字段且真实台账出现两例以上；在此之前只做人工复核，不设自动配对。",
       "distinct_from": "OBS-001 是形态装不下，OBS-002 是没扫到；OBS-003 是扫到了、也登得下，但只登了一侧——属于登记纪律缺口，不是工具缺口",
       "resolution": "四条实例已按人工复核收口：materials-ria-audit 补登 laundering-control-94.4（quote_scope 强制同附 1455 基数与 Wilson 4.5-6.9%，并写明对照集低估全领域）；medimaging-audit 补登 siemens-70pct 并逐条写明 M-02/M-05/M-06/M-08/M-09/M-10/M-11 不登记理由；solid-state-audit 在 unregistered_note 写明 260-480 Wh/kg 与 400 Wh/kg 保留台账；ai-compute-audit 在 unregistered_note 写明 N-16-11/N-16-13 待区间型 kind。边界：能保证「每条未登记项都有成文理由」，不能保证「理由都对」",
       "recheck_baseline": {
@@ -803,6 +818,15 @@
         ],
         "gaps_found": 3,
         "gaps_remaining": 0
+      },
+      "trigger_recheck_2026_12_30": {
+        "condition_1": "同一 evidence 内同一 metric 成对 range/pair -- NOT MET",
+        "condition_1_detail": "12 个多 claim 组，真分布：form=pair 2 条、form=range 1 条，全在 ai-compute 一个文件；2 条 pair 的 from 为 1.50/1.45，是两次独立改造，不是同一比较的两臂",
+        "condition_2": "quant_claim 有 arm 角色字段且真实出现两例以上 -- NOT MET（字段不存在，且先加字段等实例属空转）",
+        "action_taken": "不加 arm 字段；把 form=pair 漏登幅度 note 升为 warn，并复算两个方向的幅度",
+        "hit": "ai-compute-audit tianyi-pue-145-to-118（18.6207%），同文件 immersion-vs-air-pue-15.3 已写 15.3% 形成对照",
+        "regression": "13 repos / 57 claims：恰好 1 条变化，其余 56 条零差异",
+        "still_not_checkable": "unregistered_note 的「理由都对」不可查，与 OBS-004 同一条边界"
       }
     },
     {
@@ -904,6 +928,21 @@
       "consequence": "本轮因此不扩 equivalence 规则，改为做有真实形态的阈值检验（SR12）。等价性检查保留在代码里作为构造用例覆盖，不宣称它在真实台账上生效。",
       "why_not_checkable": "阴性结论要机器化，前提是台账愿意把它登记成一条 claim 并给出 MDE 与等价界；当前没有任何一仓这么做，而按文本反推「这句话是不是在说没差异」不可靠。",
       "next_trigger": "任一仓把「未发现差异/不劣于」写成 claim 并给 equivalence_margin 时，启用 TOST 算术：等价判定必须用 1-2α 区间，CI 落在 [-m,+m] 内才算等价；两个单侧 p 的较大者须 < α。在此之前不预设 margin 数值。"
+    },
+    {
+      "id": "OBS-008",
+      "title": "同一行两个量巧合重合：一个给两端不给幅度、一个给幅度不给两端",
+      "doc": "docs/113-obs003-trigger-recheck.md",
+      "date": "2026-12-30",
+      "status": "recorded",
+      "seen_in": [
+        "ai-compute-audit/ledger/data_audit.csv N-16-13：PUE 1.45→1.18（无幅度）、训练吞吐 +18.6%"
+      ],
+      "mechanism": "form=pair 缺 delta_pct 时，按两端算出的降幅（18.6207%）与同文件另一量的幅度（吞吐 18.6%）几乎相同；若按「数值对得上」补登，delta_pct 的算术校验会通过，把一个不属于该量的数字确认下来",
+      "consequence": "delta_metric 的 blocker 只在已声明 delta 时生效；未声明时整条判断留给人，属于登记纪律而非算术缺口",
+      "why_not_checkable": "判断「原文是否给了该量的幅度」必须读原文，机器只能查声明之间的一致性（与 OBS-004 同一条边界）",
+      "next_trigger": "出现原文明确给出幅度、台账却按另一种 formula 或另一个量登记的具体实例时，再考虑把 delta_metric 的必填从「已声明 delta」放宽到「pair 型一律」；在此之前不加限制",
+      "distinct_from": "OBS-003 是少登一侧；OBS-008 是两侧都登了、但数值可能张冠李戴"
     }
   ],
   "quant_claim_forms": {
