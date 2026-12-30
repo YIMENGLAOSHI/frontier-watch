@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.13",
+  "version": "v0.5.14",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -463,7 +463,7 @@
       "tools/repro_bounds.py",
       "tools/passk_interval.py"
     ],
-    "version": "v0.4.3"
+    "version": "v0.4.4"
   },
   "claim_kinds": {
     "agent_eval": "EVAL-005",
@@ -488,7 +488,7 @@
         "level_basis_traceable"
       ],
       "why_not_in_protocol": "单案例；守恒检查需猜哪一列是计数，误报风险高于收益；判定粒度不同——六协议是逐条 claim 判定，守恒是表内自洽",
-      "next_trigger": "分形态触发：哪个形态先出现第二例，就先做该形态的检查器。分布表第二例 -> claim_scan 附加提示（守恒/互斥/穷尽）；区间或双端第二例 -> 先强制声明 range/pair，再做端点序与派生量反算，quant_claim 补可选字段即可，不开新 kind；单条计数 -> 不做检查器，只做人工覆盖复核",
+      "next_trigger": "分形态触发（区间形态已落地于 v0.4.4）：分布表第二例 -> claim_scan 附加提示（守恒/互斥/穷尽）；单条计数 -> 不做检查器，只做人工覆盖复核；区间/双端已由 form=range/pair + delta_metric 承载，仅在出现开闭区间声明或包络来源字段需求时再扩字段",
       "found_defect": "semi-equip-audit RESULTS.md: R0 标 ×5 但列 6 个编号，标注合计 10 与标题 11 不符",
       "second_case_seen": {
         "repo": "medimaging-audit",
@@ -504,7 +504,38 @@
         "why_not_checkable": "quant_claim 只有 value/unit，机器无法区分「实测就是 1.26」与「区间上界是 1.26」；且同是两个数，range 与 pair 语义相反，按 from/to 算 range 会得出原文没有的 -6.78%",
         "current_handling": "N-16-12 取上界 1.26 加 quote_scope；N-16-11/13 拒登并写入 unregistered_note，完整口径保留在 ledger/data_audit.csv 原位"
       },
-      "also_found": "medimaging-audit 台账原只登记联影 90% 不可比，未登记西门子 70% 口径完整；已补 siemens-70pct-crosscaliber-clean 与 medimaging-crosscaliber-violations-2"
+      "also_found": "medimaging-audit 台账原只登记联影 90% 不可比，未登记西门子 70% 口径完整；已补 siemens-70pct-crosscaliber-clean 与 medimaging-crosscaliber-violations-2",
+      "interval_form_resolved": {
+        "tool": "tools/protocol_check.py v0.4.4",
+        "fields": [
+          "form",
+          "lower",
+          "upper",
+          "from",
+          "to",
+          "delta_pct",
+          "delta_formula",
+          "delta_metric"
+        ],
+        "checks": [
+          "端点字段缺 form 即 blocker",
+          "range 端点序与 value 落区",
+          "range 禁止派生 delta",
+          "pair 的 value 须为某一端",
+          "delta 反算误差 > 0.1pp 为 blocker",
+          "delta 缺 delta_formula 或 delta_metric 为 blocker"
+        ],
+        "self_test": "15 -> 31 assertions, 31 ok",
+        "regression": "13 repos / 51 claims: verdict 与 blocker 列表在 v0.4.3 与 v0.4.4 下逐仓一致，零差异",
+        "first_registration": "ai-compute-audit claims 6 -> 9（N-16-12 form=range；N-16-11 form=pair + delta 15.3%；N-16-13 拆为 PUE pair 与吞吐 18.6% 两条）",
+        "correction": "N-16-13 的 18.6% 属训练吞吐，此前 docs/103 记为 PUE 降幅是错的；(1.45-1.18)/1.45=18.621% 与 18.6% 相差 0.021pp 属数值巧合。教训：反算对得上不构成证据，除非先确认该数字属同一个量",
+        "still_not_checkable": [
+          "delta_metric 是自述字段，与 eval_total_source、dp_epsilon 同源",
+          "delta_metric 与 unit 只能做字符串软匹配（不一致降级 warning）",
+          "开闭区间（(1.18, 1.26]）没有声明位置",
+          "区间是否来自多柜多月包络仍写在 derivation 自由文本"
+        ]
+      }
     },
     {
       "id": "OBS-002",
@@ -575,5 +606,15 @@
         "gaps_remaining": 0
       }
     }
-  ]
+  ],
+  "quant_claim_forms": {
+    "tool_version": "v0.4.4",
+    "form=range": "lower/upper 端点序，value 须落在区间内，禁止 delta_pct/delta_formula（范围方向无意义）",
+    "form=pair": "from/to 方向有意义，value 须为某一端；delta_pct 须配 delta_formula 与 delta_metric",
+    "delta_formula_enum": [
+      "(from-to)/from",
+      "(to-from)/from"
+    ],
+    "delta_tolerance_pp": 0.1
+  }
 }
