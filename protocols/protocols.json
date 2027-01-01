@@ -1,1005 +1,1069 @@
 {
-  "version": "v0.5.25",
-  "generated": "2026-12-26",
-  "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
-  "protocols": [
-    {
-      "id": "FA-001",
-      "name": "形式化验证接受协议",
-      "doc": "docs/10-formal-acceptance.md",
-      "required_fields": [
-        "theorem",
-        "statement_hash",
-        "artifact_commit",
-        "checker",
-        "soundness_evidence",
-        "independent_checker",
-        "fidelity",
-        "risk_class",
-        "trust_anchor",
-        "revocation",
-        "status"
-      ],
-      "hard_rules": [
-        "缺 trust_anchor → status 必须为 unaccepted",
-        "risk_class=high 且缺 independent_checker → unaccepted",
-        "任一字段变更 → status 重置 provisional，需重新签署 fidelity"
-      ],
-      "repos": [
-        "TOE-SYLVA",
-        "toe-verification",
-        "proof-kernel-m0",
-        "ai-lean-math",
-        "sylva-proven-corpus",
-        "sylva-papers",
-        "sylva-cnf-theory",
-        "sylva-sfra",
-        "sylva-ctia",
-        "sylva-vea",
-        "sylva-sva",
-        "sylva-compile-baseline",
-        "claim-proof-graph"
-      ],
-      "landing": {
-        "repo": "TOE-SYLVA",
-        "path": "framework/acceptance/",
-        "implemented": true,
-        "checks": [
-          "framework/acceptance/validate_acceptance.py",
-          "framework/acceptance/gate.py",
-          "framework/acceptance/acceptance.schema.json"
-        ],
-        "v0_4_checks": [
-          "exact_checker_version",
-          "exit_code_meaning",
-          "coverage_boundary",
-          "bit_identical_evidence"
-        ],
-        "version": "v2",
-        "note": "v2 于 2026-12-26 推送；coverage 现为必填，旧记录不补判 unaccepted"
-      },
-      "implemented": true
-    },
-    {
-      "id": "SIM-002",
-      "name": "残差三分解",
-      "doc": "docs/20-residual-attribution.md",
-      "required_fields": [
-        "model",
-        "applicability_domain",
-        "calibration_set",
-        "residual_report",
-        "out_of_domain_behavior"
-      ],
-      "hard_rules": [
-        "只报 RMSE/R2/MAE 的报告 → 标 unsupported",
-        "越界必须 out_of_domain=true，禁止静默外推",
-        "变点报告与模型误差分开归档",
-        "校准集结构状态必须显式记录",
-        "模型形式不确定性的容差必须由调用方声明并有依据，禁止内置默认值"
-      ],
-      "repos": [
-        "garden-simulator",
-        "garden-sim2real",
-        "urban-rural-cluster-sim",
-        "garden-cea",
-        "garden-forecast-null",
-        "garden-sindy-null",
-        "garden-opt-baseline",
-        "garden-nv-char"
-      ],
-      "landing": {
-        "repo": "garden-simulator",
-        "path": "engine/residual_attribution.py",
-        "implemented": true,
-        "checks": [
-          "engine/residual_attribution.py",
-          "engine/model_class_compare.py",
-          "protocols/residual_attribution.md",
-          "protocols/residual_attribution.example.json",
-          "engine/sim_selftest.py",
-          "engine/model_form_uncertainty.py",
-          "protocols/model_form_uncertainty.md",
-          "protocols/model_form_uncertainty.example.json"
-        ],
-        "v0_5_checks": [
-          "model_class_marginal_likelihood",
-          "decision_threshold",
-          "ill_conditioned_design_excluded"
-        ],
-        "self_test": "cd engine && python sim_selftest.py (sim002_ block 17 assertions); cd engine && python model_form_uncertainty.py --self-test (26 assertions)",
-        "known_gap_resolved": "候选模型类比较（Laplace 边际似然）与 decision_threshold 已于 2026-12-26 实装；此前的 known_gap 与 deferred 为索引滞后",
-        "deferred": [],
-        "note": "见 docs/99 §6",
-        "model_form_uncertainty": {
-          "module": "engine/model_form_uncertainty.py",
-          "version": "v0.1.0",
-          "doc": "protocols/model_form_uncertainty.md",
-          "example": "protocols/model_form_uncertainty.example.json",
-          "self_test": "python engine/model_form_uncertainty.py --self-test (26 assertions, offline)",
-          "rule": "多个模型形式对同一数据点的预测取包络，极差 > 调用方容差 → model_form_dominant；<= → parameter_dominant；参考值落在包络外 → form_set_incomplete；单一形式 → insufficient_forms",
-          "tolerance_policy": "无默认容差：缺 model_form_tolerance 退出码 3；tolerance_basis 为空只 warning",
-          "ci_status": "已由 garden-simulator .github/workflows/ci.yml 覆盖：cd engine && python model_form_uncertainty.py --self-test（2026-12-29 接入，run 52540570382 step 4 success）"
-        }
-      },
-      "implemented": true
-    },
-    {
-      "id": "DATA-003",
-      "name": "合成数据准入",
-      "doc": "docs/30-synthetic-data-admission.md",
-      "required_fields": [
-        "purpose_gap",
-        "manifest",
-        "validation",
-        "ratio_and_scope",
-        "ablation",
-        "owner",
-        "admission"
-      ],
-      "hard_rules": [
-        "六字段任一缺失 → admission=rejected",
-        "消融增益不可重复 → 停用，禁止继续加量",
-        "无责任链 → 拒绝准入",
-        "validation_privacy 为否定或未知表述 → rejected",
-        "sample_level_privacy 缺失或不在枚举内 → rejected",
-        "sample_level 承诺但攻击强度无量化指标 → rejected",
-        "声称差分隐私但 dp_epsilon 缺失/非数值/≤0 → rejected",
-        "声称差分隐私但 dp_delta 缺失或不在 (0,1) → rejected",
-        "报 AUC 而无工作点：sample_level rejected，distribution_level warning",
-        "sample_level 且非成员集不独立 → rejected",
-        "sample_level 缺距离指标或填 none → rejected",
-        "distance_metric=dcr 且无工作点：sample_level rejected",
-        "最差子群值与汇总值方向矛盾 → rejected",
-        "DP 子群相对误差低于汇总相对误差 → rejected"
-      ],
-      "repos": [
-        "garden-contamination",
-        "garden-leakcheck",
-        "garden-registry",
-        "garden-pipeline",
-        "garden-opendata-test",
-        "garden-benchmark"
-      ],
-      "landing": {
-        "repo": "garden-contamination",
-        "path": "tools/admission_check.py",
-        "implemented": true,
-        "version": "v0.7.1",
-        "checks": [
-          "tools/admission_check.py",
-          "templates/合成数据准入表.md",
-          "protocols/synthetic_admission.md"
-        ],
-        "required_fields_count": 25,
-        "v0_5_checks": [
-          "privacy_negative_statement",
-          "sample_level_privacy_tier",
-          "sample_level_attack_metric",
-          "dp_epsilon_conditional"
-        ],
-        "self_test": "python tools/admission_check.py --self-test (100 assertions, offline)",
-        "v0_6_checks": [
-          "auc_requires_operating_point",
-          "fpr_target_and_tpr_paired",
-          "independent_nonmember_set",
-          "distance_metric_declared",
-          "dcr_not_standalone",
-          "dp_delta_required"
-        ],
-        "privacy_evidence": "级别 + 工作点(FPR目标与该处TPR) + 独立非成员集 + 距离指标 + 完整(epsilon,delta) 五项齐备才算样本级证据",
-        "sources": [
-          "docs/99-data003-privacy-fields.md",
-          "docs/100-zhihu-privacy-metrics.md",
-          "docs/101-zhihu-subgroup-privacy.md"
-        ],
-        "backward_compat": "--no-privacy-v2 回退四项 v0.5.0 隐私规则；v0.6.0 工作点规则无回退开关",
-        "v0_7_checks": [
-          "subgroup_scope_declared",
-          "subgroup_none_needs_reason",
-          "subgroup_definition_named",
-          "subgroup_aggregation_conservative",
-          "subgroup_worst_case_numbered",
-          "dp_subgroup_error_reported"
-        ],
-        "subgroup_rule": "汇总隐私证据不能代表稀薄子群：必须声明分组维度、报最差一端（风险型取 max、效用型取 min），DP 下子群相对误差与汇总相对误差分开报；mean 聚合一律 rejected",
-        "v0_7_1_checks": [
-          "subgroup_worst_value_present",
-          "subgroup_overall_value_present",
-          "worst_vs_overall_direction_by_metric",
-          "worst_equals_overall_warns",
-          "single_value_only_warns",
-          "dp_subgroup_error_not_below_overall"
-        ],
-        "subgroup_consistency_rule": "最差子群值与汇总值必须可比：privacy_risk 方向最差不低于汇总，utility 方向最不高于汇总，矛盾即 blocker，两值相等 warning，只填一个 warning；DP 下子群相对误差低于汇总相对误差 blocker。这是纯不等式不是阈值：能发现矛盾，不能发现口径偏移"
-      },
-      "implemented": true
-    },
-    {
-      "id": "REPRO-004",
-      "name": "复现双门",
-      "doc": "docs/40-repro-audit.md",
-      "required_fields": [
-        "numeric_match",
-        "execution_audit",
-        "artifact",
-        "reproduced",
-        "gate"
-      ],
-      "hard_rules": [
-        "reproduced = numeric_match AND execution_audit_passed",
-        "未报 Auditor 精确率/召回率 → 审计不采信",
-        "数值与论文表格逐位一致却无本次运行输出 → provenance_fail"
-      ],
-      "repos": [
-        "garden-registry",
-        "garden-pipeline",
-        "garden-meta-audit",
-        "garden-audit-live",
-        "garden-self-audit",
-        "garden-evidence-chain"
-      ],
-      "landing": {
-        "repo": "garden-registry",
-        "path": "tools/dual_gate.py",
-        "implemented": true,
-        "checks": [
-          "tools/dual_gate.py",
-          "tools/repro_bounds.py"
-        ],
-        "v0_4_checks": [
-          "repro_bounds compatibility interval"
-        ],
-        "note": "双门判是否算复现；repro_bounds 判数字差多少仍算同一个数，先相容后过门"
-      },
-      "implemented": true
-    },
-    {
-      "id": "EVAL-005",
-      "name": "Agent 评估",
-      "doc": "docs/50-agent-eval.md",
-      "required_fields": [
-        "agent",
-        "harness",
-        "suite",
-        "metrics",
-        "judge",
-        "comparison",
-        "status"
-      ],
-      "hard_rules": [
-        "必须同时给 pass@k 与 pass^k",
-        "必须给 95% CI",
-        "版本比较必须配对且重复多次",
-        "只报单次均值 → unsupported"
-      ],
-      "repos": [
-        "ALL"
-      ],
-      "landing": {
-        "repo": "frontier-watch",
-        "path": "tools/protocol_check.py",
-        "implemented": true,
-        "checks": [
-          "tools/protocol_check.py#check_agent",
-          "docs/90-unified-ci.md",
-          "docs/91-field-calibration.md",
-          "protocols/claims.example.json",
-          "tools/eval_validity.py",
-          "protocols/eval.example.json"
-        ],
-        "requires_claims_file": "protocols/claims.json",
-        "ci_workflow": ".github/workflows/protocols.yml",
-        "adopted_by": [
-          "surgical-robot-audit",
-          "solid-state-audit",
-          "semi-equip-audit",
-          "seam-audit",
-          "minilidar-supply-audit",
-          "medimaging-audit",
-          "materials-ria-audit",
-          "leo-constellation-audit",
-          "hopto-audit",
-          "evtol-cost-audit",
-          "eda-coverage-audit",
-          "cavegs-audit",
-          "ai-compute-audit"
-        ],
-        "v0_4_checks": [
-          "ci_vs_n",
-          "judge_sensitivity",
-          "judge_informativeness",
-          "harness_pinning",
-          "prereg_order",
-          "selection_bias",
-          "coverage_vs_selected"
-        ],
-        "v0_5_checks": [
-          "contamination_method_declared",
-          "weak_method_limit_required",
-          "cutoff_dates_required",
-          "not_detected_downgraded",
-          "detected_zero_when_clean",
-          "validator_strength_separate",
-          "runtime_retrieval_declared",
-          "prompt_template_hash_required",
-          "canary_guid_uuid",
-          "saturation_headroom",
-          "clean_requires_semantic_method",
-          "coverage_matches_eval_total",
-          "multi_method_limits_per_method",
-          "semantic_method_limit_required",
-          "eval_total_source_required",
-          "limit_placeholder_rejected",
-          "method_union_required",
-          "zero_detection_meaning_declared",
-          "eval_total_evidence_required",
-          "time_split_date_evidence",
-          "method_union_coverage_required"
-        ],
-        "separates_modes": [
-          "training_contamination",
-          "validator_weakness",
-          "runtime_retrieval"
-        ],
-        "self_test": "python tools/eval_validity.py --self-test (111 assertions, offline)",
-        "sources": [
-          "docs/102-eval-validity.md"
-        ],
-        "tool_version": "v0.4.0"
-      },
-      "implemented": true
-    },
-    {
-      "id": "STAT-006",
-      "name": "统计完整性",
-      "doc": "docs/60-stat-integrity.md",
-      "required_fields": [
-        "multiplicity",
-        "power",
-        "heterogeneity",
-        "calibration",
-        "leak_status"
-      ],
-      "hard_rules": [
-        "多指标对比必须报校正方法",
-        "阴性结果必须给 MDE",
-        "I2>75% 时禁用普通漏斗图",
-        "ECE 必须附分箱数与样本量",
-        "数据泄漏四问未答 → leak_status=unknown"
-      ],
-      "repos": [
-        "ALL"
-      ],
-      "landing": {
-        "repo": "frontier-watch",
-        "path": "tools/protocol_check.py",
-        "implemented": true,
-        "checks": [
-          "tools/protocol_check.py#check_stat",
-          "docs/90-unified-ci.md",
-          "docs/91-field-calibration.md"
-        ],
-        "requires_claims_file": "protocols/claims.json",
-        "ci_workflow": ".github/workflows/protocols.yml",
-        "adopted_by": [
-          "surgical-robot-audit",
-          "solid-state-audit",
-          "semi-equip-audit",
-          "seam-audit",
-          "minilidar-supply-audit",
-          "medimaging-audit",
-          "materials-ria-audit",
-          "leo-constellation-audit",
-          "hopto-audit",
-          "evtol-cost-audit",
-          "eda-coverage-audit",
-          "cavegs-audit",
-          "ai-compute-audit"
-        ],
-        "shared_gate_with": "EVAL-005",
-        "note": "两道协议合并为单一 exit code 门禁，避免各仓装两套工具",
-        "v0_4_checks": [
-          "tost_margin",
-          "sequential_peeking",
-          "selection_bias",
-          "unreported_tests",
-          "budget_price_date"
-        ],
-        "tool_version": "v0.4.12",
-        "v0_5_checks": [
-          "ci_contains_point_estimate",
-          "ci_level_vs_alpha",
-          "ci_method_named",
-          "p_value_in_unit_interval",
-          "clustered_data_needs_clustered_se",
-          "df_recomputed_from_design",
-          "mde_vs_effect_contradiction",
-          "bonferroni_alpha_adjusted_recomputed"
-        ],
-        "v0_5_doc": "docs/106-stat-report-arithmetic.md",
-        "v0_5_note": "stat_report 块内部算术检查：旧检查判「声明了吗」，这八项判「声明之间能不能同时成立」。13 仓 ledger 零命中，12 仓新旧版逐条判定一致；不设最小簇数、不设 MDE 数值、不设效应量下限。",
-        "v0_6_checks": [
-          "proportion_k_n_relation",
-          "proportion_ci_contains_its_estimate",
-          "proportion_ci_method_recomputed"
-        ],
-        "v0_6_doc": "docs/107-stat-proportion.md",
-        "v0_6_note": "比例型结论（k/n + 自述区间）可闭式复算：Wilson/normal/Agresti-Coull 全量，Clopper-Pearson 仅全成功或全失败；容差 0.15pp 来自一位小数舍入。13 仓 57 条 claim 中 0 条 stat_test，故 v0.4.5 的 stat_report 八项在真实台账上空转，v0.4.6 换到真实存在的形态上，命中 4 条。",
-        "first_real_stat_test": {
-          "repo": "materials-ria-audit",
-          "claim": "laundering-random-vs-control-gap",
-          "design": "two-proportion, 81/1455 vs 7/487",
-          "result": "diff 4.1296pp, z=3.7926, p=1.49e-4, Newcombe 95% CI [2.2902, 5.6247]pp",
-          "doc": "docs/108-stat-test-and-cluster-bypass.md",
-          "limit": "引用按论文聚簇（37/20 篇），逐簇计数未落盘，i.i.d. 标准误导致 p 偏乐观；SR5 不声明即静默"
-        },
-        "v0_7_checks": [
-          "threshold_p0_is_a_rate",
-          "difference_interval_excludes_zero",
-          "exact_binomial_p_recomputed"
-        ],
-        "v0_7_doc": "docs/109-threshold-test-recompute.md",
-        "v0_7_note": "审计台账最常见的形态是「实测 X 对预注册判据 Y」，此前 p 值一旦出现就无法核验。SR12 在 p0、k、n 三者齐备时把 p 值变成算术：精确二项尾概率必须复算对得上；差值区间含 0 即阈值未被拒绝，不能读成「优于 Y」。正态近似不阻断只 warn——近似法有多种实现（含/不含连续性校正），阻断会误伤，但把它标成 exact_binomial 是阻断项。",
-        "v0_7_first_real": {
-          "repo": "medimaging-audit",
-          "claim": "cm1-j1b-exceeds-threshold",
-          "threshold": "J1b 判据 90%",
-          "measured": "60/60 = 100%",
-          "result": "diff 10.00pp, exact one-sided p=0.00179701 (0.9^60), CP 差值区间 [5.13, 10]pp 不含 0",
-          "mde": "本仓反算 8.624pp（k_crit=59 实际水平 1.38%，80% power 需真实正确率 98.624%）",
-          "doc": "docs/109-threshold-test-recompute.md"
-        },
-        "v0_8_checks": [
-          "distribution_count_equals_ids",
-          "distribution_sum_count_equals_denominator",
-          "distribution_sum_ids_equals_denominator",
-          "distribution_single_membership",
-          "distribution_level_unique",
-          "distribution_universe_exhaustive"
-        ],
-        "v0_8_doc": "docs/110-distribution-table-arith.md",
-        "v0_8_note": "D1-D6 与 kind 无关，在 main 的逐条循环里对每条 claim 无条件运行，因此 kind=general 也能承载分布表。D2（标注合计）与 D3（编号合计）刻意分开：semi-equip 实测 D2 失败而 D3 通过，合并会丢掉「矛盾只在 R0 ×5」这一精确结论。known_inconsistency 必须列 expects，实际失败集合须等于它，覆盖不到的仍 blocker，修好后未撤销则 warn",
-        "v0_8_first_real": {
-          "repo": "semi-equip-audit",
-          "claim": "graded-distribution-r0-r3",
-          "kind": "general",
-          "table": "docs/RESULTS.md §2 阶梯分布（11 条），R0 ×5 / R1 ×3 / R2 ×1 / R3 ×1",
-          "failed": "D1（R0 标 5 列 6 个编号）、D2（5+3+1+1=10 ≠ 11），已由 known_inconsistency.expects 声明并降级为 warn",
-          "passed": "D3（6+3+1+1=11 = 标题 11）、D4、D5、D6（并集恰为 S-01–S-11）",
-          "fix_suggested": "把第 18 行「R0 ×5」改为「R0 ×6」即全表自洽；本仓不改被审计对象原文数字"
-        },
-        "v0_9_checks": [
-          "independence_units_and_obs_domain",
-          "critical_icc_recomputed",
-          "assumed_icc_correction",
-          "unknown_cluster_structure_visible"
-        ],
-        "v0_9_doc": "docs/111-independence-sensitivity.md",
-        "v0_9_note": "SR13 不要求簇稳健标准误，而是问结论依赖什么：deff(rho)=1+(m_bar-1)rho，临界 rho*=(z/z_alpha)^2-1 除以 (m_bar-1)。一阶展开只保留 rho 一次项，属量级判断。ICC_LOW=0.10 是外部经验值、必须带 icc_reference；不设簇数下限（42 簇是经验法则，设成阈值会制造合规线）。IC4 允许 unknown_reason 替代计数，但只 warn 且常驻，避免「沉默通过」与「查过没问题」在输出里无法区分",
-        "v0_9_first_real": {
-          "repo": "materials-ria-audit",
-          "claim": "laundering-random-vs-control-gap",
-          "independence": "n_units=57（37+20 篇）、n_obs=1942、unit=论文",
-          "result": "m_bar=34.07、z=3.7926、deff*=3.7444、rho*=0.0830；代回 deff(0.0830)=3.7444、z_adj=1.9600、p_adj=0.0500",
-          "reading": "簇内相关达 10% 时该 4.13pp 差异即不显著（rho=0.10 → deff 4.31 → p 0.0676）",
-          "verdict": "pass_with_warnings（新增 1 条 warning）",
-          "second_real": "medimaging-audit cm1-j1b-exceeds-threshold 用 unknown_reason：原文未说明 60 例是否 60 次独立噪声实现，不猜 n_units=60；新增常驻 warning",
-          "doc": "docs/111-independence-sensitivity.md"
-        },
-        "v0_10_checks": [
-          "paired_interval_reference_exists",
-          "paired_interval_widenable",
-          "paired_interval_crossing_rho",
-          "paired_interval_already_overlapping"
-        ],
-        "v0_10_doc": "docs/112-paired-interval-crossing.md",
-        "v0_10_note": "IC5 不再从区间反解 z（quant_claim 无 p 值），改用台账自己就在用的判据：两组区间不重叠。两区间半宽各乘 sqrt(deff(rho))，二分求相切点 rho*。中点取区间中点而非 value——value 可能是补数（maps_to_value=complement），混用会把一侧放到 100-rate 的位置。两侧各需自己的 m_bar（compare.self_*/other_*），检验用的合并 m_bar 不能拿来算区间膨胀",
-        "v0_10_first_real": {
-          "repo": "materials-ria-audit",
-          "claim": "laundering-random-98.6 对 laundering-control-94.4",
-          "reading": "随机 7/487 CI 0.7-2.9%（中点 1.80）对对照 81/1455 CI 4.5-6.9%（中点 5.70）：rho*=0.0475，而同一批数据的 z 检验临界 rho 是 0.0830 —— 区间不重叠判据早死近一倍",
-          "why": "对照集 m_bar=72.75（20 篇 1455 条）压倒本侧 m_bar=13.16（37 篇 487 条），膨胀主要由对侧推动",
-          "verdict": "laundering-random-98.6 由 supported 变 supported_with_warnings；整卷 verdict 不变",
-          "probes": "P2 引用缺失 claim -> blocker；P3 本侧一引用一篇 -> rho* 升到 0.0619；P4 icc_low=0.01 -> 变 note；P5 删 compare -> 回 supported",
-          "doc": "docs/112-paired-interval-crossing.md"
-        },
-        "v0_11_checks": [
-          "pair_without_delta_warns",
-          "pair_from_zero_no_division"
-        ],
-        "v0_11_doc": "docs/113-obs003-trigger-recheck.md",
-        "v0_11_note": "OBS-003 的 next_trigger 两条条件均未命中：12 个多 claim 的 evidence 组里没有一组是同一 metric 的成对 range/pair，2 条 form=pair 是不同改造的独立对照（from 1.50 与 1.45）。因此不加 arm 角色字段。只补能补的一半：pair 两端都写了但 delta_pct/delta_formula 都不写，原先只 note（不进 verdict），升为 warn；文案明确「算出来的幅度不是原文结论」，两个方向都列，不猜方向，也不鼓励按巧合值补登",
-        "v0_11_first_real": {
-          "repo": "ai-compute-audit",
-          "claim": "tianyi-pue-145-to-118",
-          "reading": "1.45->1.18 两端都写、幅度整条不写；复算 (from-to)/from = 18.6207%，正是 OBS-003 说的「只取单端丢掉 15.3% 幅度」那一侧",
-          "contrast": "同一 evidence 文件里 immersion-vs-air-pue-15.3 写了 15.3% —— 同量同结构，一条写一条漏",
-          "verdict": "该条 supported -> supported_with_warnings；整卷 verdict 不变（本已有其他 warning）",
-          "doc": "docs/113-obs003-trigger-recheck.md",
-          "not_filled": "原文 N-16-13 的 18.6% 属于训练吞吐，PUE 只给两端 1.45->1.18；PUE 降幅算出来 18.6207% 与吞吐 18.6% 巧合重合，按巧合值补 delta_pct 会让算术校验「确认」一个不属于 PUE 的数字，因此不补，warn 保留"
-        }
-      },
-      "implemented": true
-    }
-  ],
-  "counter_evidence": {
-    "doc": "docs/70-counter-evidence.md",
-    "entries": [
-      "CE-01",
-      "CE-02",
-      "CE-03",
-      "CE-04",
-      "CE-05",
-      "CE-06"
+ "version": "v0.5.26",
+ "generated": "2026-12-26",
+ "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
+ "protocols": [
+  {
+   "id": "FA-001",
+   "name": "形式化验证接受协议",
+   "doc": "docs/10-formal-acceptance.md",
+   "required_fields": [
+    "theorem",
+    "statement_hash",
+    "artifact_commit",
+    "checker",
+    "soundness_evidence",
+    "independent_checker",
+    "fidelity",
+    "risk_class",
+    "trust_anchor",
+    "revocation",
+    "status"
+   ],
+   "hard_rules": [
+    "缺 trust_anchor → status 必须为 unaccepted",
+    "risk_class=high 且缺 independent_checker → unaccepted",
+    "任一字段变更 → status 重置 provisional，需重新签署 fidelity"
+   ],
+   "repos": [
+    "TOE-SYLVA",
+    "toe-verification",
+    "proof-kernel-m0",
+    "ai-lean-math",
+    "sylva-proven-corpus",
+    "sylva-papers",
+    "sylva-cnf-theory",
+    "sylva-sfra",
+    "sylva-ctia",
+    "sylva-vea",
+    "sylva-sva",
+    "sylva-compile-baseline",
+    "claim-proof-graph"
+   ],
+   "landing": {
+    "repo": "TOE-SYLVA",
+    "path": "framework/acceptance/",
+    "implemented": true,
+    "checks": [
+     "framework/acceptance/validate_acceptance.py",
+     "framework/acceptance/gate.py",
+     "framework/acceptance/acceptance.schema.json"
     ],
-    "repos": [
-      "garden-matfalsify",
-      "garden-medfalsify",
-      "garden-claimcheck",
-      "garden-xai-falsify",
-      "garden-baserate",
-      "frontier-breakthrough"
-    ]
+    "v0_4_checks": [
+     "exact_checker_version",
+     "exit_code_meaning",
+     "coverage_boundary",
+     "bit_identical_evidence"
+    ],
+    "version": "v2",
+    "note": "v2 于 2026-12-26 推送；coverage 现为必填，旧记录不补判 unaccepted"
+   },
+   "implemented": true
   },
-  "statuses": [
-    "accepted",
-    "provisional",
-    "unaccepted",
-    "revoked"
-  ],
-  "gap_fills": "docs/80-gap-fills.md",
-  "updated": "2026-12-30",
-  "ci": {
-    "toolkit_repo": "frontier-watch",
-    "toolkit_path": "tools/protocol_check.py",
-    "workflow_template": ".github/workflows/protocols.yml",
-    "exit_codes": {
-      "0": "pass",
-      "1": "pass_with_warnings",
-      "2": "fail"
-    },
-    "adoption_count": 13,
+  {
+   "id": "SIM-002",
+   "name": "残差三分解",
+   "doc": "docs/20-residual-attribution.md",
+   "required_fields": [
+    "model",
+    "applicability_domain",
+    "calibration_set",
+    "residual_report",
+    "out_of_domain_behavior"
+   ],
+   "hard_rules": [
+    "只报 RMSE/R2/MAE 的报告 → 标 unsupported",
+    "越界必须 out_of_domain=true，禁止静默外推",
+    "变点报告与模型误差分开归档",
+    "校准集结构状态必须显式记录",
+    "模型形式不确定性的容差必须由调用方声明并有依据，禁止内置默认值"
+   ],
+   "repos": [
+    "garden-simulator",
+    "garden-sim2real",
+    "urban-rural-cluster-sim",
+    "garden-cea",
+    "garden-forecast-null",
+    "garden-sindy-null",
+    "garden-opt-baseline",
+    "garden-nv-char"
+   ],
+   "landing": {
+    "repo": "garden-simulator",
+    "path": "engine/residual_attribution.py",
+    "implemented": true,
+    "checks": [
+     "engine/residual_attribution.py",
+     "engine/model_class_compare.py",
+     "protocols/residual_attribution.md",
+     "protocols/residual_attribution.example.json",
+     "engine/sim_selftest.py",
+     "engine/model_form_uncertainty.py",
+     "protocols/model_form_uncertainty.md",
+     "protocols/model_form_uncertainty.example.json"
+    ],
+    "v0_5_checks": [
+     "model_class_marginal_likelihood",
+     "decision_threshold",
+     "ill_conditioned_design_excluded"
+    ],
+    "self_test": "cd engine && python sim_selftest.py (sim002_ block 17 assertions); cd engine && python model_form_uncertainty.py --self-test (26 assertions)",
+    "known_gap_resolved": "候选模型类比较（Laplace 边际似然）与 decision_threshold 已于 2026-12-26 实装；此前的 known_gap 与 deferred 为索引滞后",
+    "deferred": [],
+    "note": "见 docs/99 §6",
+    "model_form_uncertainty": {
+     "module": "engine/model_form_uncertainty.py",
+     "version": "v0.1.0",
+     "doc": "protocols/model_form_uncertainty.md",
+     "example": "protocols/model_form_uncertainty.example.json",
+     "self_test": "python engine/model_form_uncertainty.py --self-test (26 assertions, offline)",
+     "rule": "多个模型形式对同一数据点的预测取包络，极差 > 调用方容差 → model_form_dominant；<= → parameter_dominant；参考值落在包络外 → form_set_incomplete；单一形式 → insufficient_forms",
+     "tolerance_policy": "无默认容差：缺 model_form_tolerance 退出码 3；tolerance_basis 为空只 warning",
+     "ci_status": "已由 garden-simulator .github/workflows/ci.yml 覆盖：cd engine && python model_form_uncertainty.py --self-test（2026-12-29 接入，run 52540570382 step 4 success）"
+    }
+   },
+   "implemented": true
+  },
+  {
+   "id": "DATA-003",
+   "name": "合成数据准入",
+   "doc": "docs/30-synthetic-data-admission.md",
+   "required_fields": [
+    "purpose_gap",
+    "manifest",
+    "validation",
+    "ratio_and_scope",
+    "ablation",
+    "owner",
+    "admission"
+   ],
+   "hard_rules": [
+    "六字段任一缺失 → admission=rejected",
+    "消融增益不可重复 → 停用，禁止继续加量",
+    "无责任链 → 拒绝准入",
+    "validation_privacy 为否定或未知表述 → rejected",
+    "sample_level_privacy 缺失或不在枚举内 → rejected",
+    "sample_level 承诺但攻击强度无量化指标 → rejected",
+    "声称差分隐私但 dp_epsilon 缺失/非数值/≤0 → rejected",
+    "声称差分隐私但 dp_delta 缺失或不在 (0,1) → rejected",
+    "报 AUC 而无工作点：sample_level rejected，distribution_level warning",
+    "sample_level 且非成员集不独立 → rejected",
+    "sample_level 缺距离指标或填 none → rejected",
+    "distance_metric=dcr 且无工作点：sample_level rejected",
+    "最差子群值与汇总值方向矛盾 → rejected",
+    "DP 子群相对误差低于汇总相对误差 → rejected"
+   ],
+   "repos": [
+    "garden-contamination",
+    "garden-leakcheck",
+    "garden-registry",
+    "garden-pipeline",
+    "garden-opendata-test",
+    "garden-benchmark"
+   ],
+   "landing": {
+    "repo": "garden-contamination",
+    "path": "tools/admission_check.py",
+    "implemented": true,
+    "version": "v0.7.1",
+    "checks": [
+     "tools/admission_check.py",
+     "templates/合成数据准入表.md",
+     "protocols/synthetic_admission.md"
+    ],
+    "required_fields_count": 25,
+    "v0_5_checks": [
+     "privacy_negative_statement",
+     "sample_level_privacy_tier",
+     "sample_level_attack_metric",
+     "dp_epsilon_conditional"
+    ],
+    "self_test": "python tools/admission_check.py --self-test (100 assertions, offline)",
+    "v0_6_checks": [
+     "auc_requires_operating_point",
+     "fpr_target_and_tpr_paired",
+     "independent_nonmember_set",
+     "distance_metric_declared",
+     "dcr_not_standalone",
+     "dp_delta_required"
+    ],
+    "privacy_evidence": "级别 + 工作点(FPR目标与该处TPR) + 独立非成员集 + 距离指标 + 完整(epsilon,delta) 五项齐备才算样本级证据",
+    "sources": [
+     "docs/99-data003-privacy-fields.md",
+     "docs/100-zhihu-privacy-metrics.md",
+     "docs/101-zhihu-subgroup-privacy.md"
+    ],
+    "backward_compat": "--no-privacy-v2 回退四项 v0.5.0 隐私规则；v0.6.0 工作点规则无回退开关",
+    "v0_7_checks": [
+     "subgroup_scope_declared",
+     "subgroup_none_needs_reason",
+     "subgroup_definition_named",
+     "subgroup_aggregation_conservative",
+     "subgroup_worst_case_numbered",
+     "dp_subgroup_error_reported"
+    ],
+    "subgroup_rule": "汇总隐私证据不能代表稀薄子群：必须声明分组维度、报最差一端（风险型取 max、效用型取 min），DP 下子群相对误差与汇总相对误差分开报；mean 聚合一律 rejected",
+    "v0_7_1_checks": [
+     "subgroup_worst_value_present",
+     "subgroup_overall_value_present",
+     "worst_vs_overall_direction_by_metric",
+     "worst_equals_overall_warns",
+     "single_value_only_warns",
+     "dp_subgroup_error_not_below_overall"
+    ],
+    "subgroup_consistency_rule": "最差子群值与汇总值必须可比：privacy_risk 方向最差不低于汇总，utility 方向最不高于汇总，矛盾即 blocker，两值相等 warning，只填一个 warning；DP 下子群相对误差低于汇总相对误差 blocker。这是纯不等式不是阈值：能发现矛盾，不能发现口径偏移"
+   },
+   "implemented": true
+  },
+  {
+   "id": "REPRO-004",
+   "name": "复现双门",
+   "doc": "docs/40-repro-audit.md",
+   "required_fields": [
+    "numeric_match",
+    "execution_audit",
+    "artifact",
+    "reproduced",
+    "gate"
+   ],
+   "hard_rules": [
+    "reproduced = numeric_match AND execution_audit_passed",
+    "未报 Auditor 精确率/召回率 → 审计不采信",
+    "数值与论文表格逐位一致却无本次运行输出 → provenance_fail"
+   ],
+   "repos": [
+    "garden-registry",
+    "garden-pipeline",
+    "garden-meta-audit",
+    "garden-audit-live",
+    "garden-self-audit",
+    "garden-evidence-chain"
+   ],
+   "landing": {
+    "repo": "garden-registry",
+    "path": "tools/dual_gate.py",
+    "implemented": true,
+    "checks": [
+     "tools/dual_gate.py",
+     "tools/repro_bounds.py"
+    ],
+    "v0_4_checks": [
+     "repro_bounds compatibility interval"
+    ],
+    "note": "双门判是否算复现；repro_bounds 判数字差多少仍算同一个数，先相容后过门"
+   },
+   "implemented": true
+  },
+  {
+   "id": "EVAL-005",
+   "name": "Agent 评估",
+   "doc": "docs/50-agent-eval.md",
+   "required_fields": [
+    "agent",
+    "harness",
+    "suite",
+    "metrics",
+    "judge",
+    "comparison",
+    "status"
+   ],
+   "hard_rules": [
+    "必须同时给 pass@k 与 pass^k",
+    "必须给 95% CI",
+    "版本比较必须配对且重复多次",
+    "只报单次均值 → unsupported"
+   ],
+   "repos": [
+    "ALL"
+   ],
+   "landing": {
+    "repo": "frontier-watch",
+    "path": "tools/protocol_check.py",
+    "implemented": true,
+    "checks": [
+     "tools/protocol_check.py#check_agent",
+     "docs/90-unified-ci.md",
+     "docs/91-field-calibration.md",
+     "protocols/claims.example.json",
+     "tools/eval_validity.py",
+     "protocols/eval.example.json"
+    ],
+    "requires_claims_file": "protocols/claims.json",
+    "ci_workflow": ".github/workflows/protocols.yml",
     "adopted_by": [
-      "surgical-robot-audit",
-      "solid-state-audit",
-      "semi-equip-audit",
-      "seam-audit",
-      "minilidar-supply-audit",
-      "medimaging-audit",
-      "materials-ria-audit",
-      "leo-constellation-audit",
-      "hopto-audit",
-      "evtol-cost-audit",
-      "eda-coverage-audit",
-      "cavegs-audit",
-      "ai-compute-audit"
+     "surgical-robot-audit",
+     "solid-state-audit",
+     "semi-equip-audit",
+     "seam-audit",
+     "minilidar-supply-audit",
+     "medimaging-audit",
+     "materials-ria-audit",
+     "leo-constellation-audit",
+     "hopto-audit",
+     "evtol-cost-audit",
+     "eda-coverage-audit",
+     "cavegs-audit",
+     "ai-compute-audit"
     ],
-    "toolkit_paths": [
-      "tools/protocol_check.py",
-      "tools/repro_bounds.py",
-      "tools/passk_interval.py"
+    "v0_4_checks": [
+     "ci_vs_n",
+     "judge_sensitivity",
+     "judge_informativeness",
+     "harness_pinning",
+     "prereg_order",
+     "selection_bias",
+     "coverage_vs_selected"
     ],
-    "version": "v0.4.12"
+    "v0_5_checks": [
+     "contamination_method_declared",
+     "weak_method_limit_required",
+     "cutoff_dates_required",
+     "not_detected_downgraded",
+     "detected_zero_when_clean",
+     "validator_strength_separate",
+     "runtime_retrieval_declared",
+     "prompt_template_hash_required",
+     "canary_guid_uuid",
+     "saturation_headroom",
+     "clean_requires_semantic_method",
+     "coverage_matches_eval_total",
+     "multi_method_limits_per_method",
+     "semantic_method_limit_required",
+     "eval_total_source_required",
+     "limit_placeholder_rejected",
+     "method_union_required",
+     "zero_detection_meaning_declared",
+     "eval_total_evidence_required",
+     "time_split_date_evidence",
+     "method_union_coverage_required"
+    ],
+    "separates_modes": [
+     "training_contamination",
+     "validator_weakness",
+     "runtime_retrieval"
+    ],
+    "self_test": "python tools/eval_validity.py --self-test (111 assertions, offline)",
+    "sources": [
+     "docs/102-eval-validity.md"
+    ],
+    "tool_version": "v0.4.0"
+   },
+   "implemented": true
   },
-  "claim_kinds": {
-    "agent_eval": "EVAL-005",
-    "stat_test": "STAT-006",
-    "quant_claim": "EVAL-005/STAT-006 共用（口径裁决）",
-    "general": "描述性，不构成结论"
-  },
-  "observations": [
-    {
-      "id": "OBS-001",
-      "title": "非单值型结论没有对应 kind（分布表 / 计数 / 区间）",
-      "doc": "docs/103-graded-distribution-gap.md",
-      "date": "2026-12-29",
-      "status": "recorded",
-      "seen_in": [
-        "semi-equip-audit/docs/RESULTS.md Section 2"
-      ],
-      "checks_that_should_exist": [
-        "count_conservation",
-        "single_membership",
-        "levels_exhaustive",
-        "level_basis_traceable"
-      ],
-      "why_not_in_protocol": "单案例；守恒检查需猜哪一列是计数，误报风险高于收益；判定粒度不同——六协议是逐条 claim 判定，守恒是表内自洽",
-      "next_trigger": "分形态触发，三种形态均已落地：区间 -> form=range/pair（v0.4.4）；单条计数 -> proportion（v0.4.6）；分布表 -> distribution D1-D6（v0.4.9）。尚未覆盖：分布表第二例出现前不写 md 解析器；「哪一列是计数」仍为人工声明；level_basis_traceable 只做出处存在性检查",
-      "found_defect": "semi-equip-audit RESULTS.md: R0 标 ×5 但列 6 个编号，标注合计 10 与标题 11 不符",
-      "second_case_seen": {
-        "repo": "medimaging-audit",
-        "form": "single count (2 cross-caliber violations), not a distribution table",
-        "verdict": "缺口确认存在但形态不足，仍不收进协议",
-        "why_not_checkable": "单条计数没有内部不变量；守恒检查只对分布表有意义"
-      },
-      "third_case_seen": {
-        "repo": "ai-compute-audit",
-        "form": "interval / dual-end with derived delta (N-16-12 range 1.18-1.26; N-16-11 1.50->1.27 delta 15.3%; N-16-13 1.45->1.18 delta 18.6%)",
-        "verdict": "缺口确认存在且可纯算术检查，但只有一张区间表，仍不收进协议",
-        "delta_recomputed": "N-16-11 (1.50-1.27)/1.50 = 15.333% vs claimed 15.3% match; N-16-13 (1.45-1.18)/1.45 = 18.621% vs claimed 18.6% match",
-        "why_not_checkable": "quant_claim 只有 value/unit，机器无法区分「实测就是 1.26」与「区间上界是 1.26」；且同是两个数，range 与 pair 语义相反，按 from/to 算 range 会得出原文没有的 -6.78%",
-        "current_handling": "N-16-12 取上界 1.26 加 quote_scope；N-16-11/13 拒登并写入 unregistered_note，完整口径保留在 ledger/data_audit.csv 原位"
-      },
-      "also_found": "medimaging-audit 台账原只登记联影 90% 不可比，未登记西门子 70% 口径完整；已补 siemens-70pct-crosscaliber-clean 与 medimaging-crosscaliber-violations-2",
-      "interval_form_resolved": {
-        "tool": "tools/protocol_check.py v0.4.4",
-        "fields": [
-          "form",
-          "lower",
-          "upper",
-          "from",
-          "to",
-          "delta_pct",
-          "delta_formula",
-          "delta_metric"
-        ],
-        "checks": [
-          "端点字段缺 form 即 blocker",
-          "range 端点序与 value 落区",
-          "range 禁止派生 delta",
-          "pair 的 value 须为某一端",
-          "delta 反算误差 > 0.1pp 为 blocker",
-          "delta 缺 delta_formula 或 delta_metric 为 blocker"
-        ],
-        "self_test": "15 -> 31 assertions, 31 ok",
-        "regression": "13 repos / 51 claims: verdict 与 blocker 列表在 v0.4.3 与 v0.4.4 下逐仓一致，零差异",
-        "first_registration": "ai-compute-audit claims 6 -> 9（N-16-12 form=range；N-16-11 form=pair + delta 15.3%；N-16-13 拆为 PUE pair 与吞吐 18.6% 两条）",
-        "correction": "N-16-13 的 18.6% 属训练吞吐，此前 docs/103 记为 PUE 降幅是错的；(1.45-1.18)/1.45=18.621% 与 18.6% 相差 0.021pp 属数值巧合。教训：反算对得上不构成证据，除非先确认该数字属同一个量",
-        "still_not_checkable": [
-          "delta_metric 是自述字段，与 eval_total_source、dp_epsilon 同源",
-          "delta_metric 与 unit 只能做字符串软匹配（不一致降级 warning）",
-          "开闭区间（(1.18, 1.26]）没有声明位置",
-          "区间是否来自多柜多月包络仍写在 derivation 自由文本"
-        ]
-      },
-      "fourth_case_seen": {
-        "repo": "materials-ria-audit / medimaging-audit",
-        "form": "proportion with base count and a quoted CI (7/487 Wilson 0.7-2.9; 81/1455 Wilson 4.5-6.9; 60/60 no CI)",
-        "verdict": "单条计数的区间部分已可机器化——前提是台账自己给了 k 与 n",
-        "what_became_checkable": "k/n 与 value（或其补，由 maps_to_value 声明）一致；自述区间必须含 ci_on 指定的估计；声明 wilson/normal/agresti-coull 或 clopper-pearson(全成功/全失败) 时闭式复算并比对，容差 0.15pp",
-        "limit": "分布表形态仍未收；k 或 n 缺一则退化为人工复核；其余比例型条目因原文未给基数，未补字段"
-      },
-      "doc_latest": "docs/110-distribution-table-arith.md",
-      "distribution_form_resolved": {
-        "tool": "tools/protocol_check.py v0.4.9",
-        "field": "distribution",
-        "checks": [
-          "D1 count == len(ids)",
-          "D2 sum(count) == denominator",
-          "D3 sum(len(ids)) == denominator",
-          "D4 id 单一归属",
-          "D5 级别名唯一",
-          "D6 ids 并集 == universe（不缺不多）"
-        ],
-        "why_declarative": "全库 127 文件里真实分布表只有 1 张；编号压缩写法（S-02/03/05）与格内中文（「中的 6 条」）需要语义判断，通用 md 解析器的误报会变成 CI 噪声",
-        "measurement": "表格行含 ×N 的共 23 行，其中 22 行是预算表/计数列/浓度档，仅 semi-equip §2 真属分布表",
-        "first_registration": "semi-equip-audit claims 0 -> 1（kind=general，按原文逐行照录，未改数字）",
-        "result": "D1+D2 命中并降级 warn，D3/D4/D5/D6 通过，整份 verdict=pass_with_warnings",
-        "precise_finding": "编号合计 6+3+1+1=11 与标题一致，标注合计 5+3+1+1=10；矛盾唯一来源是 R0 的 ×5，改 ×6 即全表自洽",
-        "acknowledgement_design": "known_inconsistency 必须列 expects；实际失败集合与 expects 不等时差额仍 blocker；修好后未撤销则 stale warn",
-        "still_not_checkable": [
-          "level_basis_traceable 只做出处存在性检查",
-          "级别穷尽依赖声明 universe",
-          "「哪一列是计数」仍是人工声明"
-        ],
-        "self_test": "82 -> 95 assertions, 95 ok",
-        "regression": "13 repos / 55 claims: verdict、blocker、warning 计数零差异"
-      }
+  {
+   "id": "STAT-006",
+   "name": "统计完整性",
+   "doc": "docs/60-stat-integrity.md",
+   "required_fields": [
+    "multiplicity",
+    "power",
+    "heterogeneity",
+    "calibration",
+    "leak_status"
+   ],
+   "hard_rules": [
+    "多指标对比必须报校正方法",
+    "阴性结果必须给 MDE",
+    "I2>75% 时禁用普通漏斗图",
+    "ECE 必须附分箱数与样本量",
+    "数据泄漏四问未答 → leak_status=unknown"
+   ],
+   "repos": [
+    "ALL"
+   ],
+   "landing": {
+    "repo": "frontier-watch",
+    "path": "tools/protocol_check.py",
+    "implemented": true,
+    "checks": [
+     "tools/protocol_check.py#check_stat",
+     "docs/90-unified-ci.md",
+     "docs/91-field-calibration.md"
+    ],
+    "requires_claims_file": "protocols/claims.json",
+    "ci_workflow": ".github/workflows/protocols.yml",
+    "adopted_by": [
+     "surgical-robot-audit",
+     "solid-state-audit",
+     "semi-equip-audit",
+     "seam-audit",
+     "minilidar-supply-audit",
+     "medimaging-audit",
+     "materials-ria-audit",
+     "leo-constellation-audit",
+     "hopto-audit",
+     "evtol-cost-audit",
+     "eda-coverage-audit",
+     "cavegs-audit",
+     "ai-compute-audit"
+    ],
+    "shared_gate_with": "EVAL-005",
+    "note": "两道协议合并为单一 exit code 门禁，避免各仓装两套工具",
+    "v0_4_checks": [
+     "tost_margin",
+     "sequential_peeking",
+     "selection_bias",
+     "unreported_tests",
+     "budget_price_date"
+    ],
+    "tool_version": "v0.4.13",
+    "v0_5_checks": [
+     "ci_contains_point_estimate",
+     "ci_level_vs_alpha",
+     "ci_method_named",
+     "p_value_in_unit_interval",
+     "clustered_data_needs_clustered_se",
+     "df_recomputed_from_design",
+     "mde_vs_effect_contradiction",
+     "bonferroni_alpha_adjusted_recomputed"
+    ],
+    "v0_5_doc": "docs/106-stat-report-arithmetic.md",
+    "v0_5_note": "stat_report 块内部算术检查：旧检查判「声明了吗」，这八项判「声明之间能不能同时成立」。13 仓 ledger 零命中，12 仓新旧版逐条判定一致；不设最小簇数、不设 MDE 数值、不设效应量下限。",
+    "v0_6_checks": [
+     "proportion_k_n_relation",
+     "proportion_ci_contains_its_estimate",
+     "proportion_ci_method_recomputed"
+    ],
+    "v0_6_doc": "docs/107-stat-proportion.md",
+    "v0_6_note": "比例型结论（k/n + 自述区间）可闭式复算：Wilson/normal/Agresti-Coull 全量，Clopper-Pearson 仅全成功或全失败；容差 0.15pp 来自一位小数舍入。13 仓 57 条 claim 中 0 条 stat_test，故 v0.4.5 的 stat_report 八项在真实台账上空转，v0.4.6 换到真实存在的形态上，命中 4 条。",
+    "first_real_stat_test": {
+     "repo": "materials-ria-audit",
+     "claim": "laundering-random-vs-control-gap",
+     "design": "two-proportion, 81/1455 vs 7/487",
+     "result": "diff 4.1296pp, z=3.7926, p=1.49e-4, Newcombe 95% CI [2.2902, 5.6247]pp",
+     "doc": "docs/108-stat-test-and-cluster-bypass.md",
+     "limit": "引用按论文聚簇（37/20 篇），逐簇计数未落盘，i.i.d. 标准误导致 p 偏乐观；SR5 不声明即静默"
     },
-    {
-      "id": "OBS-002",
-      "title": "数字信号只认百分比与倍数，量级与单位全漏",
-      "doc": "docs/104-numeric-signal-recall-gap.md",
-      "date": "2026-12-30",
-      "status": "recorded",
-      "seen_in": [
-        "leo-constellation-audit/docs/RESULTS.md: Starlink users 600万 / 1000万",
-        "leo-constellation-audit/docs/RESULTS.md: 千帆1.5万+GW1.3万+鸿鹄1万=3.8万颗",
-        "solid-state-audit/docs/审计方法.md: 260-480 Wh/kg, 400 Wh/kg"
-      ],
-      "mechanism": "classify() 入口条件为 has_pct or has_mult or (has_money and COMPARE)；量级单位（万/亿/Wh/kg/颗/款/台）不在任何一路信号里",
-      "evidence": "直接调用 classify()：上述三条文本全部返回 None；同仓带百分号的偏差句全部被扫到",
-      "consequence": "候选清单系统性偏向相对量。leo-constellation-audit 最重要的 wanxing-total-38k（38000 颗）从未出现在候选里，是人工登记的",
-      "why_not_fixed": "加量级信号会全仓重算召回（当前 131 条，增量未知可能数倍）；误报风险高于百分比；VALUE_KEYS/UNIT_KEYS 已有按猜测列清单、合成夹具全过而真实台账未校准的教训",
-      "next_trigger": "单位表不按推测清单扩：仅当出现「单位明确、确为审计结论量、且被扫描器漏掉」的具体实例（须给出仓/文件/行号/原文与判为结论量的理由）才单点扩表，并同跑 13 仓全量回归给出逐仓 verdict 差异；帧/人/kW·h/元每Wh 本身不构成触发条件",
-      "distinct_from": "OBS-001 是装不下（扫到了但没有 kind 能承载非单值形态），OBS-002 是没扫到（连候选都不是）",
-      "resolution": {
-        "fixed_in": "tools/claim_scan.py v0.8.2 (commit c3b29fd)",
-        "measured": {
-          "repos": 13,
-          "baseline_candidates": 131,
-          "unfiltered_magnitude": 192,
-          "shipped": 160,
-          "new_candidates": 29,
-          "delta_pct": 22.1,
-          "already_registered_pct": 17.2
-        },
-        "guards_added": [
-          "strip currency amounts before the magnitude match, so budgets stay out",
-          "ledger tables: skip test_method/reference_standard/source/as_of/dimension and *_est/_plan/_weeks/_status/_band columns"
-        ],
-        "self_test_assertions": 41,
-        "remaining_noise": "2 条，均为「金额 + 量级」同时命中的预算行",
-        "follow_up": "13 仓候选基线由 131 条更新为 160 条；leo-constellation-audit(+9) 与 surgical-robot-audit(+5) 需按新候选重扫"
-      },
-      "unit_table_measurement": {
-        "date": "2026-12-30",
-        "method": "离线语料法：按 claim_scan 同一筛选规则缓存 13 仓 114 个文件（每仓 md<=14、表格/JSON<=20），离线跑基线复现 160 条候选，与在线基线计数一致；再在同一缓存上替换 MAGNITUDE 比对候选集合",
-        "baseline": 160,
-        "conservative_units": [
-          "帧/秒",
-          "fps",
-          "帧",
-          "Wh",
-          "元/Wh",
-          "美元/Wh",
-          "元/kWh",
-          "元/W",
-          "元/瓦",
-          "TOPS",
-          "PFLOPS",
-          "TFLOPS",
-          "套",
-          "座",
-          "枚",
-          "人天",
-          "人月",
-          "nm",
-          "μm"
-        ],
-        "conservative_candidates": 164,
-        "conservative_new": 4,
-        "conservative_delta_pct": 2.5,
-        "conservative_new_items": [
-          "eda-coverage-audit/ledger/claims.csv:9 合成 EDA 全球领先（负对照 J1）",
-          "evtol-cost-audit/ledger/claims.csv:8 E20 5 座 200 km 航程",
-          "semi-equip-audit/ledger/claims.csv:8 刻蚀/薄膜覆盖 7/14nm",
-          "semi-equip-audit/ledger/claims.csv:11 国产设备受限 14nm 以下"
-        ],
-        "aggressive_units_added": [
-          "人",
-          "人次",
-          "条",
-          "项",
-          "次",
-          "篇",
-          "GB",
-          "TB",
-          "kg",
-          "吨",
-          "年",
-          "月",
-          "天",
-          "小时"
-        ],
-        "aggressive_candidates": 228,
-        "aggressive_new": 68,
-        "aggressive_delta_pct": 42.5,
-        "aggressive_noise_examples": [
-          "README 文件清单：8 条主张 / 11 项 unittest / 26 条评分",
-          "预算表：0.5 人日、2 人 x 1 人日",
-          "结果表单元格：140 kg -> 32.0 km",
-          "方法叙述：数月级运行数据、1 条 -> UNRELIABLE"
-        ],
-        "verdict": "不扩单位表",
-        "why_not_extended": "保守扩展 4 条新增全部落在 ledger 台账输入行（被审计对象的技术节点与构型参数），零条审计结论；激进扩展 68 条以仓库结构计数、工时、规格值为主。区分参数/计数与结论量靠语义角色而非单位形态，写不成 schema 也无法做成 CI 检查，按纪律只记录为观察",
-        "not_a_fix": "tools/claim_scan.py 仍为 v0.8.2，未改代码；两套扩展均为一次性对比实验",
-        "boundary": "离线语料每仓有上限，非 13 仓全文件，漏配若只存在于未缓存文件则本轮测不到"
-      }
+    "v0_7_checks": [
+     "threshold_p0_is_a_rate",
+     "difference_interval_excludes_zero",
+     "exact_binomial_p_recomputed"
+    ],
+    "v0_7_doc": "docs/109-threshold-test-recompute.md",
+    "v0_7_note": "审计台账最常见的形态是「实测 X 对预注册判据 Y」，此前 p 值一旦出现就无法核验。SR12 在 p0、k、n 三者齐备时把 p 值变成算术：精确二项尾概率必须复算对得上；差值区间含 0 即阈值未被拒绝，不能读成「优于 Y」。正态近似不阻断只 warn——近似法有多种实现（含/不含连续性校正），阻断会误伤，但把它标成 exact_binomial 是阻断项。",
+    "v0_7_first_real": {
+     "repo": "medimaging-audit",
+     "claim": "cm1-j1b-exceeds-threshold",
+     "threshold": "J1b 判据 90%",
+     "measured": "60/60 = 100%",
+     "result": "diff 10.00pp, exact one-sided p=0.00179701 (0.9^60), CP 差值区间 [5.13, 10]pp 不含 0",
+     "mde": "本仓反算 8.624pp（k_crit=59 实际水平 1.38%，80% power 需真实正确率 98.624%）",
+     "doc": "docs/109-threshold-test-recompute.md"
     },
-    {
-      "id": "OBS-003",
-      "title": "成对结论只登记一侧（对照臂 / 双端口径没有成对约束）",
-      "doc": "docs/105-registration-diff-v082.md",
-      "date": "2026-12-30",
-      "status": "recorded",
-      "seen_in": [
-        "materials-ria-audit/results/RETRACTION_LAUNDERING_STUDY.md:20 对照集 94.4%（主估计 98.6% 与上界 6.6% 已登，对照臂漏登）",
-        "medimaging-audit/ledger/claims.csv M-04 西门子 70%（M-01/M-03 不利判定已登，口径完整的对照臂漏登）",
-        "solid-state-audit/ledger/claims.csv:4 同一良率 90% 与 82% 双口径",
-        "ai-compute-audit/ledger/data_audit.csv N-16-11（1.50->1.27，15.3%）与 N-16-13（1.45->1.18，18.6%）双端"
-      ],
-      "mechanism": "quant_claim 只有 value/unit，没有「主估计 / 对照臂 / 上界 / 区间端点」这类角色字段；登记时人工挑一条，缺的一侧不会触发任何 blocker",
-      "evidence": "13 仓 160 条候选复核：materials-ria-audit 的 claims.json 登了 98.6% 与 6.6%，唯独 94.4% 既未登记也无说明；medimaging-audit 的 unregistered_note 原本只写「判据非结果」，7 条对象宣称无说明",
-      "consequence": "少登一侧就能让「不可比 / 改善幅度 / 方向」这些真正被引用的信息消失：94.4% 被当上限引用会得出与原文相反的结论；N-16-11 只取单端会丢掉 15.3% 的改善幅度",
-      "why_not_checkable": "成对关系不在 schema 里，机器无法判断两条 claim 属于同一次比较；按 value 相近或同一 evidence 文件配对会产生大量误报（同一报告里通常有多组独立数字）",
-      "next_trigger": "出现可机器判定的成对形态再收：两条 claim 的 unit 必须落在同一 quantity、且 from/to 之一相同（同一次改造的不同臂），才算「同一 metric 成对声明」——当前 2 条 pair 的 from 为 1.50/1.45，不同，不计入。或 quant_claim 增加 arm 角色字段且真实台账出现两例以上；在此之前只做人工复核，不设自动配对。",
-      "distinct_from": "OBS-001 是形态装不下，OBS-002 是没扫到；OBS-003 是扫到了、也登得下，但只登了一侧——属于登记纪律缺口，不是工具缺口",
-      "resolution": "四条实例已按人工复核收口：materials-ria-audit 补登 laundering-control-94.4（quote_scope 强制同附 1455 基数与 Wilson 4.5-6.9%，并写明对照集低估全领域）；medimaging-audit 补登 siemens-70pct 并逐条写明 M-02/M-05/M-06/M-08/M-09/M-10/M-11 不登记理由；solid-state-audit 在 unregistered_note 写明 260-480 Wh/kg 与 400 Wh/kg 保留台账；ai-compute-audit 在 unregistered_note 写明 N-16-11/N-16-13 待区间型 kind。边界：能保证「每条未登记项都有成文理由」，不能保证「理由都对」",
-      "recheck_baseline": {
-        "repos": 13,
-        "candidates": 160,
-        "claims_after": 51,
-        "repos_changed": [
-          "materials-ria-audit",
-          "medimaging-audit",
-          "semi-equip-audit"
-        ],
-        "gaps_found": 3,
-        "gaps_remaining": 0
-      },
-      "trigger_recheck_2026_12_30": {
-        "condition_1": "同一 evidence 内同一 metric 成对 range/pair -- NOT MET",
-        "condition_1_detail": "12 个多 claim 组，真分布：form=pair 2 条、form=range 1 条，全在 ai-compute 一个文件；2 条 pair 的 from 为 1.50/1.45，是两次独立改造，不是同一比较的两臂",
-        "condition_2": "quant_claim 有 arm 角色字段且真实出现两例以上 -- NOT MET（字段不存在，且先加字段等实例属空转）",
-        "action_taken": "不加 arm 字段；把 form=pair 漏登幅度 note 升为 warn，并复算两个方向的幅度",
-        "hit": "ai-compute-audit tianyi-pue-145-to-118（18.6207%），同文件 immersion-vs-air-pue-15.3 已写 15.3% 形成对照",
-        "regression": "13 repos / 57 claims：恰好 1 条变化，其余 56 条零差异",
-        "still_not_checkable": "unregistered_note 的「理由都对」不可查，与 OBS-004 同一条边界"
-      }
+    "v0_8_checks": [
+     "distribution_count_equals_ids",
+     "distribution_sum_count_equals_denominator",
+     "distribution_sum_ids_equals_denominator",
+     "distribution_single_membership",
+     "distribution_level_unique",
+     "distribution_universe_exhaustive"
+    ],
+    "v0_8_doc": "docs/110-distribution-table-arith.md",
+    "v0_8_note": "D1-D6 与 kind 无关，在 main 的逐条循环里对每条 claim 无条件运行，因此 kind=general 也能承载分布表。D2（标注合计）与 D3（编号合计）刻意分开：semi-equip 实测 D2 失败而 D3 通过，合并会丢掉「矛盾只在 R0 ×5」这一精确结论。known_inconsistency 必须列 expects，实际失败集合须等于它，覆盖不到的仍 blocker，修好后未撤销则 warn",
+    "v0_8_first_real": {
+     "repo": "semi-equip-audit",
+     "claim": "graded-distribution-r0-r3",
+     "kind": "general",
+     "table": "docs/RESULTS.md §2 阶梯分布（11 条），R0 ×5 / R1 ×3 / R2 ×1 / R3 ×1",
+     "failed": "D1（R0 标 5 列 6 个编号）、D2（5+3+1+1=10 ≠ 11），已由 known_inconsistency.expects 声明并降级为 warn",
+     "passed": "D3（6+3+1+1=11 = 标题 11）、D4、D5、D6（并集恰为 S-01–S-11）",
+     "fix_suggested": "把第 18 行「R0 ×5」改为「R0 ×6」即全表自洽；本仓不改被审计对象原文数字"
     },
-    {
-      "id": "OBS-004",
-      "title": "自述字段的机器化上限：能检查声明的一致性，不能检查声明为真",
-      "doc": "docs/102-eval-validity.md",
-      "date": "2026-12-30",
-      "status": "recorded",
-      "seen_in": [
-        "eval_validity.py v0.4.0 C24/C25/C26/C27：把 zero_detection_meaning / eval_total_evidence / eval_date_evidence / method_union_coverage 四项从「不可检查」推到「可检查一致性」",
-        "docs/102-eval-validity.md 第 6 节八条缺口"
-      ],
-      "mechanism": "eval_total_source 填 official 与填 estimated 在机器看来只差一个字符串。C25 要求附定位串，把「声称官方」压成「指出在哪」，但无法验证定位所指处是否真写了该数字。同构的有：method_union_coverage 是自述条数、zero_detection_meaning 是自述枚举、cutoff.eval_date 是自述日期、dp_epsilon 是自述隐私预算。",
-      "evidence": "v0.4.0 增量实测：现有 5 条示例在 v0.3.0 下 accepted=1/provisional=1/unaccepted=3；直接升到 v0.4.0 后 accepted=0/provisional=1/unaccepted=4（example-multimethod-clean 因 official 无定位降为 unaccepted），加 --legacy-v030 回退后与 v0.3.0 逐条一致。补齐定位与并集覆盖条数后为 accepted=1/provisional=1/unaccepted=5（示例扩至 7 条，新增 official 无定位、并集覆盖率不足两条拦截示例）。",
-      "consequence": "继续加字段不会补上这个缺口，只会把「缺字段」变成「字段填错也不报」，同时给虚假合规提供外观；因此 v0.4.0 止步于一致性检查，八条缺口写进文档而不设新阈值。",
-      "why_not_checkable": "判定「定位是否指向真实内容」「覆盖条数是否真实」需要联网核对或逐条人工复核，离线门禁与 CI 都做不到；且没有可靠的外部标定来源可以给出阈值。",
-      "next_trigger": "只在出现可自动核验的来源形态时才收：定位串指向本仓内文件且门禁能读取该文件做子串匹配（可升级为可核验），或官方基准提供机器可读的题数清单（JSON/CSV）且被两例以上引用。在此之前自述字段只做一致性与占位检查。",
-      "distinct_from": "OBS-001 是形态装不下、区间结论只得单端；OBS-002 是扫描器单位表漏配；OBS-003 是登记纪律漏一侧；OBS-004 是字段本身可以填假值——不是没检查，而是检查的天花板在一致性。",
-      "resolution": "v0.4.0 落地可机器化部分：C24（zero_detection_meaning，只对检测型方法生效，纯 time_split 排除）、C25（official/paper/readme 支撑 clean 须有 eval_total_evidence）、C26（纯 time_split 支撑 clean 须有日期出处，warning 级）、C27（method_union_coverage 下界不低于 scanned，纯算术）；自检 84→111 条断言，110 条首跑通过后补 1 条纯 time_split 断言。"
+    "v0_9_checks": [
+     "independence_units_and_obs_domain",
+     "critical_icc_recomputed",
+     "assumed_icc_correction",
+     "unknown_cluster_structure_visible"
+    ],
+    "v0_9_doc": "docs/111-independence-sensitivity.md",
+    "v0_9_note": "SR13 不要求簇稳健标准误，而是问结论依赖什么：deff(rho)=1+(m_bar-1)rho，临界 rho*=(z/z_alpha)^2-1 除以 (m_bar-1)。一阶展开只保留 rho 一次项，属量级判断。ICC_LOW=0.10 是外部经验值、必须带 icc_reference；不设簇数下限（42 簇是经验法则，设成阈值会制造合规线）。IC4 允许 unknown_reason 替代计数，但只 warn 且常驻，避免「沉默通过」与「查过没问题」在输出里无法区分",
+    "v0_9_first_real": {
+     "repo": "materials-ria-audit",
+     "claim": "laundering-random-vs-control-gap",
+     "independence": "n_units=57（37+20 篇）、n_obs=1942、unit=论文",
+     "result": "m_bar=34.07、z=3.7926、deff*=3.7444、rho*=0.0830；代回 deff(0.0830)=3.7444、z_adj=1.9600、p_adj=0.0500",
+     "reading": "簇内相关达 10% 时该 4.13pp 差异即不显著（rho=0.10 → deff 4.31 → p 0.0676）",
+     "verdict": "pass_with_warnings（新增 1 条 warning）",
+     "second_real": "medimaging-audit cm1-j1b-exceeds-threshold 用 unknown_reason：原文未说明 60 例是否 60 次独立噪声实现，不猜 n_units=60；新增常驻 warning",
+     "doc": "docs/111-independence-sensitivity.md"
     },
-    {
-      "id": "OBS-005",
-      "title": "算术自洽不等于结论成立：自洽率天然很高，检查器的主要产出是排除低级错误",
-      "doc": "docs/106-stat-report-arithmetic.md",
-      "date": "2026-12-30",
-      "status": "recorded",
-      "seen_in": [
-        "protocol_check.py v0.4.5 SR1–SR8（区间含点估计、level 对 alpha、p 值域、聚簇标准误、df 反算、MDE 交叉、Bonferroni 复算）",
-        "知乎 2026-12-11 区间算术实录：906 份公开论文/临床/榜单，96.5% 自洽或符合惯例，余 32 份差异肉眼难辨",
-        "知乎 2026-12-14 10,413 份表格离线核对：85.5% 算术自洽"
-      ],
-      "mechanism": "算术类检查判的是内部一致性：区间含点估计、p 值在 [0,1]、df 与设计相符、调整后 alpha 等于 alpha/n_tests。一份被整体编造或整体算错的报告可以完全自洽——只要每一处都用同一个错误数字算下去。反过来，自洽率高不代表质量高：96.5% 与 85.5% 两个自洽率说明绝大多数条目本来就没问题，检查器的边际价值集中在少数条目上，且集中在低级错误（小数点、未同步刷新均值格、df 错位）。",
-      "consequence": "把「通过算术检查」写成「结论成立」是过度声称；算术检查只能作为结论成立的必要条件，不能作为充分条件，也不能折算成质量分数。",
-      "why_not_checkable": "要判「均值是否选错了被平均的对象」（等权 vs 加权、含不含合计列、含不含对照臂）需要读语义；要判「数字是否来自真实实验」需要外部核验。两者都超出离线门禁。",
-      "next_trigger": "只在同时满足两条时才做表格均值复算器：能自动取得带列结构的真实台账（可解析出列与均值单元格），且有两例以上真实台账需要复算。在此之前由人工复核承担。",
-      "distinct_from": "OBS-004 是字段可以填假值（声明与事实脱钩）；OBS-005 是所有字段都真、算术也自洽，但算的对象选错了——不是检查不到，是检查的对象不对。",
-      "resolution": "v0.4.5 只做能复算的八项，不设最小簇数、MDE 数值、效应量下限；表格均值复算与多轮采样口径记为观察，不进协议。"
+    "v0_10_checks": [
+     "paired_interval_reference_exists",
+     "paired_interval_widenable",
+     "paired_interval_crossing_rho",
+     "paired_interval_already_overlapping"
+    ],
+    "v0_10_doc": "docs/112-paired-interval-crossing.md",
+    "v0_10_note": "IC5 不再从区间反解 z（quant_claim 无 p 值），改用台账自己就在用的判据：两组区间不重叠。两区间半宽各乘 sqrt(deff(rho))，二分求相切点 rho*。中点取区间中点而非 value——value 可能是补数（maps_to_value=complement），混用会把一侧放到 100-rate 的位置。两侧各需自己的 m_bar（compare.self_*/other_*），检验用的合并 m_bar 不能拿来算区间膨胀",
+    "v0_10_first_real": {
+     "repo": "materials-ria-audit",
+     "claim": "laundering-random-98.6 对 laundering-control-94.4",
+     "reading": "随机 7/487 CI 0.7-2.9%（中点 1.80）对对照 81/1455 CI 4.5-6.9%（中点 5.70）：rho*=0.0475，而同一批数据的 z 检验临界 rho 是 0.0830 —— 区间不重叠判据早死近一倍",
+     "why": "对照集 m_bar=72.75（20 篇 1455 条）压倒本侧 m_bar=13.16（37 篇 487 条），膨胀主要由对侧推动",
+     "verdict": "laundering-random-98.6 由 supported 变 supported_with_warnings；整卷 verdict 不变",
+     "probes": "P2 引用缺失 claim -> blocker；P3 本侧一引用一篇 -> rho* 升到 0.0619；P4 icc_low=0.01 -> 变 note；P5 删 compare -> 回 supported",
+     "doc": "docs/112-paired-interval-crossing.md"
     },
-    {
-      "id": "OBS-006",
-      "title": "该聚簇而没声明聚簇：SR5 只在声明后生效，不声明即静默通过",
-      "doc": "docs/108-stat-test-and-cluster-bypass.md",
-      "date": "2026-12-30",
-      "status": "recorded",
-      "seen_in": [
-        "materials-ria-audit protocols/claims.json 新增 stat_test `laundering-random-vs-control-gap`",
-        "results/RETRACTION_LAUNDERING_STUDY.md 第 19–22 行：37 篇/487 条、20 篇/1455 条"
-      ],
-      "mechanism": "SR5 的触发条件是 claim 里已经出现 clusters 或 cluster_key。声明了才检查（缺 se_method 拦、iid 拦、cluster_robust 放行），不声明则整条规则不执行。真实材料正属此类：487 条引用分布在 37 篇撤稿论文下、1455 条分布在 20 篇下，引用在论文内正相关，合并标准误低估不确定性，p=1.49e-4 偏乐观；而台账只有论文总数与引用总数，没有逐论文的引用数与披露数，本仓算不出聚簇标准误。结果是「什么都不声明」比「老实声明」更容易过门禁。",
-      "consequence": "门禁能保证的是「说清了自己用了什么假设」，不能保证「用对了假设」；因此这条 claim 登记为 supported，但其 p 值必须以 note 形式带上「i.i.d. 假设、偏乐观」的标注，不得单独引用 p 值。",
-      "why_not_checkable": "判「是否存在聚簇」需要知道数据的生成单位（一篇论文下有多少条引用），现有 evidence 只有总数；词表启发式（同时出现「N 篇」与「M 条」即 warn）会误伤「统计 487 条新闻」这类表述，且拿不到簇数，无法让检查前进一步。",
-      "next_trigger": "某仓 evidence 落盘逐簇计数表（每篇论文的引用数与披露数）时，SR5 升级为真正的簇稳健复算：须报簇数与簇内相关处理，闭式复算 deff 与聚簇校正有效样本量，区间改按簇校正；校正后区间若不排除 0，claim 降级。在此之前由 SR13 承担敏感性申报（v0.4.10），但 SR13 只在声明 independence 后生效——删声明即回 pass，账要记着。",
-      "distinct_from": "OBS-004 是字段可填假值（声明与事实脱钩）；OBS-005 是算术自洽但对象选错；OBS-006 是规则只在声明后生效，不声明即绕过——属覆盖缺口，字段全真、算术全对，缺的是分组粒度。",
-      "resolution": "本轮不扩规则：只把 design.se_method 也纳入识别（v0.4.7，避免把「写在 design 里」误判为没写），并记录触发条件。",
-      "doc_latest": "docs/111-independence-sensitivity.md",
-      "sensitivity_resolved": {
-        "tool": "tools/protocol_check.py v0.4.10",
-        "field": "independence（不触发 SR5 的 clusters/cluster_key）",
-        "what_it_does": "不问标准误对不对，改问结论依赖什么：只声明 n_units 与 n_obs 即可闭式反算临界簇内相关 rho*",
-        "formula": "deff(rho)=1+(m_bar-1)rho; rho*=(deff*-1)/(m_bar-1), deff*=(z/z_alpha)^2",
-        "first_real": "materials-ria-audit 57 篇 / 1942 条 -> rho*=0.0830，低于 0.10 经验下限即 warn；rho=0.10 时 p 由 1.49e-4 升到 0.0676",
-        "second_real": "medimaging-audit 用 unknown_reason 声明簇结构不可知（原文未说 60 例是否独立），常驻 warn，不填猜的 n_units",
-        "not_resolved": "P7 探针：删掉 independence 声明即回到 pass —— 规则仍只在声明后生效，「沉默优于老实声明」的机制没被消灭，只是把偏乐观从散文变成一个可比的数字",
-        "threshold_discipline": "ICC_LOW=0.10 来自外部经验值且必须带 icc_reference；不设簇数下限（42 簇经验法则只作方向性说明）",
-        "still_not_checkable": [
-          "proportion 的 Wilson 区间同样按 i.i.d. 算，但其 claim 无 p 值，IC2 无法反解 z",
-          "逐簇计数表落盘后仍应升级为真正的簇稳健复算，rho* 只是敏感性"
-        ],
-        "self_test": "95 -> 105 assertions, 105 ok",
-        "regression": "13 repos / 55 claims: 零差异"
-      },
-      "paired_interval_resolved": {
-        "field": "independence.compare（claim_id + self_units/self_obs + other_units/other_obs）",
-        "what_it_does": "不算簇稳健区间，只回答「用区间不重叠判断显著，在多大的簇内相关下失效」",
-        "formula": "reach(rho)=sum(h_i*sqrt(1+(mbar_i-1)rho))；二分求 reach(rho)>=|c1-c2|",
-        "first_real": "materials random-98.6 vs control-94.4 -> rho*=0.0475，同数据 z 检验 0.0830",
-        "not_resolved": "P5 探针：删掉 compare 即回 supported —— 与 SR13 同源，声明式规则不消灭「沉默优于老实声明」",
-        "limits": [
-          "两侧共用一个 rho，不能表达两组不同的簇内相关",
-          "比例场景分母含大量零事件，m_bar 被放大，deff 仍是标准近似",
-          "中点取区间中点以避开 complement 坑，但不用于点估计复算",
-          "form=range 的配对只在自检覆盖，真实台账无实例"
-        ],
-        "self_test": "105 -> 117 assertions, 117 ok",
-        "regression": "13 repos / 57 claims: 仅新声明那条变化，其余 56 条零差异"
-      }
+    "v0_11_checks": [
+     "pair_without_delta_warns",
+     "pair_from_zero_no_division"
+    ],
+    "v0_11_doc": "docs/113-obs003-trigger-recheck.md",
+    "v0_11_note": "OBS-003 的 next_trigger 两条条件均未命中：12 个多 claim 的 evidence 组里没有一组是同一 metric 的成对 range/pair，2 条 form=pair 是不同改造的独立对照（from 1.50 与 1.45）。因此不加 arm 角色字段。只补能补的一半：pair 两端都写了但 delta_pct/delta_formula 都不写，原先只 note（不进 verdict），升为 warn；文案明确「算出来的幅度不是原文结论」，两个方向都列，不猜方向，也不鼓励按巧合值补登",
+    "v0_11_first_real": {
+     "repo": "ai-compute-audit",
+     "claim": "tianyi-pue-145-to-118",
+     "reading": "1.45->1.18 两端都写、幅度整条不写；复算 (from-to)/from = 18.6207%，正是 OBS-003 说的「只取单端丢掉 15.3% 幅度」那一侧",
+     "contrast": "同一 evidence 文件里 immersion-vs-air-pue-15.3 写了 15.3% —— 同量同结构，一条写一条漏",
+     "verdict": "该条 supported -> supported_with_warnings；整卷 verdict 不变（本已有其他 warning）",
+     "doc": "docs/113-obs003-trigger-recheck.md",
+     "not_filled": "原文 N-16-13 的 18.6% 属于训练吞吐，PUE 只给两端 1.45->1.18；PUE 降幅算出来 18.6207% 与吞吐 18.6% 巧合重合，按巧合值补 delta_pct 会让算术校验「确认」一个不属于 PUE 的数字，因此不补，warn 保留"
     },
-    {
-      "id": "OBS-007",
-      "title": "等价性与阴性结论在审计台账里没有形态：equivalence_margin 分支至今零命中",
-      "doc": "docs/109-threshold-test-recompute.md",
-      "date": "2026-12-30",
-      "status": "recorded",
-      "seen_in": [
-        "13 仓 protocols/claims.json 共 55 条 claim 全量字段扫描",
-        "关键词扫描 equivalence/conclusion/TOST/无差异/未发现差异/不显著/等价：零命中"
-      ],
-      "mechanism": "check_stat 里 conclusion=null 时要求 power.mde 与 equivalence_margin，但 55 条真实 claim 里没有任何一条声明 conclusion，也没有任何一条写「无差异/不显著/等价」。审计仓只登记「有数字的结论」，「没发现问题」通常写在 README 或 note 里，不进 claims。结果是 TOST 相关分支在真实数据上永远不会执行，写再多算术也只是自测里的构造用例在跑。",
-      "consequence": "本轮因此不扩 equivalence 规则，改为做有真实形态的阈值检验（SR12）。等价性检查保留在代码里作为构造用例覆盖，不宣称它在真实台账上生效。",
-      "why_not_checkable": "阴性结论要机器化，前提是台账愿意把它登记成一条 claim 并给出 MDE 与等价界；当前没有任何一仓这么做，而按文本反推「这句话是不是在说没差异」不可靠。",
-      "next_trigger": "任一仓把「未发现差异/不劣于」写成 claim 并给 equivalence_margin 时，启用 TOST 算术：等价判定必须用 1-2α 区间，CI 落在 [-m,+m] 内才算等价；两个单侧 p 的较大者须 < α。在此之前不预设 margin 数值。"
-    },
-    {
-      "id": "OBS-008",
-      "title": "同一行两个量巧合重合：一个给两端不给幅度、一个给幅度不给两端",
-      "doc": "docs/113-obs003-trigger-recheck.md",
-      "date": "2026-12-30",
-      "status": "recorded",
-      "seen_in": [
-        "ai-compute-audit/ledger/data_audit.csv N-16-13：PUE 1.45→1.18（无幅度）、训练吞吐 +18.6%"
-      ],
-      "mechanism": "form=pair 缺 delta_pct 时，按两端算出的降幅（18.6207%）与同文件另一量的幅度（吞吐 18.6%）几乎相同；若按「数值对得上」补登，delta_pct 的算术校验会通过，把一个不属于该量的数字确认下来",
-      "consequence": "delta_metric 的 blocker 只在已声明 delta 时生效；未声明时整条判断留给人，属于登记纪律而非算术缺口",
-      "why_not_checkable": "判断「原文是否给了该量的幅度」必须读原文，机器只能查声明之间的一致性（与 OBS-004 同一条边界）",
-      "next_trigger": "出现原文明确给出幅度、台账却按另一种 formula 或另一个量登记的具体实例时，再考虑把 delta_metric 的必填从「已声明 delta」放宽到「pair 型一律」；在此之前不加限制",
-      "distinct_from": "OBS-003 是少登一侧；OBS-008 是两侧都登了、但数值可能张冠李戴"
-    },
-    {
-      "id": "OBS-009",
-      "status": "recorded",
-      "title": "七条候选窄口在真实台账上全部零命中：不做 v0.4.13",
-      "doc": "docs/114-narrow-check-census.md",
-      "mechanism": "收尾 v0.4.12 后 OBS-001..OBS-008 的 next_trigger 全部未命中，于是列了七条候选窄口逐条量：百分比单位超过 100（0/57）、未来日期（0/57）、同仓重复 id（0/57）、evidence 路径不存在（0/57）、precision=month 但日期到日（0/10）、kind=general 带可引用数字（0/6）、can_be_quoted=true 无 quote_scope（0/49）。全部零命中。另有两条看着像缺口实为合法：unit 内含数字 14 条全为 BF16/@64/p95 正常写法；can_be_quoted=false 却带 quote_scope 的 3 条是「说明为何不可引用」",
-      "why_not_built": "零命中的廉价守卫写起来永远绿，却要每次改工具都背自检、回归、文档与一次发布；自检分支能跑不等于真实台账有意义。docs/109 与 docs/113 的先例是记成待观察，等真实反例再启用",
-      "coverage_note": "逐仓 claim_scan 得 106 候选 对 57 claim，差额不是欠账：候选是句内有数字、一条 claim 常覆盖多个候选、相当比例是输入量而非结论量；hopto-audit 的 0 条为零 by evidence（只有预注册判据 ≥80%，无实测结果，按纪律不登记）",
-      "census": [
-        {
-          "check": "pct over 100",
-          "rule": "unit has % and value>100",
-          "hits": "0/57"
-        },
-        {
-          "check": "future source_date",
-          "rule": "source_date > today",
-          "hits": "0/57"
-        },
-        {
-          "check": "duplicate claim id",
-          "rule": "id uniqueness per file",
-          "hits": "0/57"
-        },
-        {
-          "check": "evidence path missing",
-          "rule": "path resolvable in repo corpus",
-          "hits": "0/57"
-        },
-        {
-          "check": "precision vs date",
-          "rule": "precision=month but date has day",
-          "hits": "0/10"
-        },
-        {
-          "check": "general with quotable number",
-          "rule": "kind=general and has value",
-          "hits": "0/6"
-        },
-        {
-          "check": "quotable without scope",
-          "rule": "can_be_quoted=true and no quote_scope",
-          "hits": "0/49"
-        }
-      ],
-      "next_trigger": "任一维度出现真实反例（须给出仓/文件/行号/原文与判为结论量的理由）时，按对应判据单点启用，并同跑 13 仓全量回归给出逐仓 verdict 差异；在此之前不设检查，也不因为零命中而预先写守卫"
+    "v0_12_checks": [
+     "empirical_counts_match_rows",
+     "empirical_se_deff_rho_recomputed",
+     "empirical_min_units_warns",
+     "empirical_rho_domain_reported",
+     "icc_assumed_below_measured_rho_warns",
+     "compare_caliber_required_when_calibers_disagree"
+    ],
+    "v0_12_doc": "docs/115-empirical-independence.md",
+    "v0_12_note": "逐簇计数一旦落盘，rho 不该再是假设：IC6 声明计数须等于 rows 合计，IC7 se_cluster/deff/rho_obs 须等于重算值（容差 5e-4/5e-3/5e-3，缺字段也拦），IC8 簇数<10 只作指示，IC9 rho 越界如实报出，IC10 icc_assumed 低于实测 rho 即 warn，IC11 两口径（i.i.d. 与簇稳健）结论不同时 compare.caliber 必填、选 iid 还需 caliber_reason。同时修掉结构性缺口：independence 此前只在 stat_test 上读取，quant_claim 上写了不校验，单侧比例正是该形态，现一并过 IC1–IC11。",
+    "v0_12_first_real": {
+     "repo": "materials-ria-audit",
+     "claims": [
+      "laundering-random-98.6",
+      "laundering-control-94.4",
+      "laundering-upper-6.6"
+     ],
+     "sources": [
+      "results/launder_random.json",
+      "results/launder_pilot.json",
+      "results/launder_calib.json"
+     ],
+     "measured": {
+      "random37": "g=37 n=487 k=7 p=1.4374% se_srs=0.005394 se_cl=0.007326 deff=1.8448 rho=0.0695",
+      "pilot20": "g=20 n=1455 k=81 p=5.5670% se_srs=0.006011 se_cl=0.025758 deff=18.3622 rho=0.2420",
+      "calib6": "g=6 n=783 k=52 p=6.6411% se_srs=0.008899 se_cl=0.011475 deff=1.6628 rho=0.0051"
+     },
+     "verdict_change": "laundering-random-vs-control-gap: i.i.d. z=-5.1135 p=3.16e-7 -> 分侧簇稳健 se_diff=0.026779 z=-1.5421 p=0.1230，不显著",
+     "refuted": "原文第 22 行「对照集低估全领域程度」-> laundering-control-underestimates-refuted（unaccepted, can_be_quoted=false）",
+     "unaffected": "两侧洗白率各自 ≥94%、上界 6.6%（过近似）、非泄露 ≥93% 不受影响"
     }
-  ],
-  "quant_claim_forms": {
-    "tool_version": "v0.4.4",
-    "form=range": "lower/upper 端点序，value 须落在区间内，禁止 delta_pct/delta_formula（范围方向无意义）",
-    "form=pair": "from/to 方向有意义，value 须为某一端；delta_pct 须配 delta_formula 与 delta_metric",
-    "delta_formula_enum": [
-      "(from-to)/from",
-      "(to-from)/from"
-    ],
-    "delta_tolerance_pp": 0.1
+   },
+   "implemented": true
   }
+ ],
+ "counter_evidence": {
+  "doc": "docs/70-counter-evidence.md",
+  "entries": [
+   "CE-01",
+   "CE-02",
+   "CE-03",
+   "CE-04",
+   "CE-05",
+   "CE-06"
+  ],
+  "repos": [
+   "garden-matfalsify",
+   "garden-medfalsify",
+   "garden-claimcheck",
+   "garden-xai-falsify",
+   "garden-baserate",
+   "frontier-breakthrough"
+  ]
+ },
+ "statuses": [
+  "accepted",
+  "provisional",
+  "unaccepted",
+  "revoked"
+ ],
+ "gap_fills": "docs/80-gap-fills.md",
+ "updated": "2027-01-01",
+ "ci": {
+  "toolkit_repo": "frontier-watch",
+  "toolkit_path": "tools/protocol_check.py",
+  "workflow_template": ".github/workflows/protocols.yml",
+  "exit_codes": {
+   "0": "pass",
+   "1": "pass_with_warnings",
+   "2": "fail"
+  },
+  "adoption_count": 13,
+  "adopted_by": [
+   "surgical-robot-audit",
+   "solid-state-audit",
+   "semi-equip-audit",
+   "seam-audit",
+   "minilidar-supply-audit",
+   "medimaging-audit",
+   "materials-ria-audit",
+   "leo-constellation-audit",
+   "hopto-audit",
+   "evtol-cost-audit",
+   "eda-coverage-audit",
+   "cavegs-audit",
+   "ai-compute-audit"
+  ],
+  "toolkit_paths": [
+   "tools/protocol_check.py",
+   "tools/repro_bounds.py",
+   "tools/passk_interval.py"
+  ],
+  "version": "v0.4.13"
+ },
+ "claim_kinds": {
+  "agent_eval": "EVAL-005",
+  "stat_test": "STAT-006",
+  "quant_claim": "EVAL-005/STAT-006 共用（口径裁决）",
+  "general": "描述性，不构成结论"
+ },
+ "observations": [
+  {
+   "id": "OBS-001",
+   "title": "非单值型结论没有对应 kind（分布表 / 计数 / 区间）",
+   "doc": "docs/103-graded-distribution-gap.md",
+   "date": "2026-12-29",
+   "status": "recorded",
+   "seen_in": [
+    "semi-equip-audit/docs/RESULTS.md Section 2"
+   ],
+   "checks_that_should_exist": [
+    "count_conservation",
+    "single_membership",
+    "levels_exhaustive",
+    "level_basis_traceable"
+   ],
+   "why_not_in_protocol": "单案例；守恒检查需猜哪一列是计数，误报风险高于收益；判定粒度不同——六协议是逐条 claim 判定，守恒是表内自洽",
+   "next_trigger": "分形态触发，三种形态均已落地：区间 -> form=range/pair（v0.4.4）；单条计数 -> proportion（v0.4.6）；分布表 -> distribution D1-D6（v0.4.9）。尚未覆盖：分布表第二例出现前不写 md 解析器；「哪一列是计数」仍为人工声明；level_basis_traceable 只做出处存在性检查",
+   "found_defect": "semi-equip-audit RESULTS.md: R0 标 ×5 但列 6 个编号，标注合计 10 与标题 11 不符",
+   "second_case_seen": {
+    "repo": "medimaging-audit",
+    "form": "single count (2 cross-caliber violations), not a distribution table",
+    "verdict": "缺口确认存在但形态不足，仍不收进协议",
+    "why_not_checkable": "单条计数没有内部不变量；守恒检查只对分布表有意义"
+   },
+   "third_case_seen": {
+    "repo": "ai-compute-audit",
+    "form": "interval / dual-end with derived delta (N-16-12 range 1.18-1.26; N-16-11 1.50->1.27 delta 15.3%; N-16-13 1.45->1.18 delta 18.6%)",
+    "verdict": "缺口确认存在且可纯算术检查，但只有一张区间表，仍不收进协议",
+    "delta_recomputed": "N-16-11 (1.50-1.27)/1.50 = 15.333% vs claimed 15.3% match; N-16-13 (1.45-1.18)/1.45 = 18.621% vs claimed 18.6% match",
+    "why_not_checkable": "quant_claim 只有 value/unit，机器无法区分「实测就是 1.26」与「区间上界是 1.26」；且同是两个数，range 与 pair 语义相反，按 from/to 算 range 会得出原文没有的 -6.78%",
+    "current_handling": "N-16-12 取上界 1.26 加 quote_scope；N-16-11/13 拒登并写入 unregistered_note，完整口径保留在 ledger/data_audit.csv 原位"
+   },
+   "also_found": "medimaging-audit 台账原只登记联影 90% 不可比，未登记西门子 70% 口径完整；已补 siemens-70pct-crosscaliber-clean 与 medimaging-crosscaliber-violations-2",
+   "interval_form_resolved": {
+    "tool": "tools/protocol_check.py v0.4.4",
+    "fields": [
+     "form",
+     "lower",
+     "upper",
+     "from",
+     "to",
+     "delta_pct",
+     "delta_formula",
+     "delta_metric"
+    ],
+    "checks": [
+     "端点字段缺 form 即 blocker",
+     "range 端点序与 value 落区",
+     "range 禁止派生 delta",
+     "pair 的 value 须为某一端",
+     "delta 反算误差 > 0.1pp 为 blocker",
+     "delta 缺 delta_formula 或 delta_metric 为 blocker"
+    ],
+    "self_test": "15 -> 31 assertions, 31 ok",
+    "regression": "13 repos / 51 claims: verdict 与 blocker 列表在 v0.4.3 与 v0.4.4 下逐仓一致，零差异",
+    "first_registration": "ai-compute-audit claims 6 -> 9（N-16-12 form=range；N-16-11 form=pair + delta 15.3%；N-16-13 拆为 PUE pair 与吞吐 18.6% 两条）",
+    "correction": "N-16-13 的 18.6% 属训练吞吐，此前 docs/103 记为 PUE 降幅是错的；(1.45-1.18)/1.45=18.621% 与 18.6% 相差 0.021pp 属数值巧合。教训：反算对得上不构成证据，除非先确认该数字属同一个量",
+    "still_not_checkable": [
+     "delta_metric 是自述字段，与 eval_total_source、dp_epsilon 同源",
+     "delta_metric 与 unit 只能做字符串软匹配（不一致降级 warning）",
+     "开闭区间（(1.18, 1.26]）没有声明位置",
+     "区间是否来自多柜多月包络仍写在 derivation 自由文本"
+    ]
+   },
+   "fourth_case_seen": {
+    "repo": "materials-ria-audit / medimaging-audit",
+    "form": "proportion with base count and a quoted CI (7/487 Wilson 0.7-2.9; 81/1455 Wilson 4.5-6.9; 60/60 no CI)",
+    "verdict": "单条计数的区间部分已可机器化——前提是台账自己给了 k 与 n",
+    "what_became_checkable": "k/n 与 value（或其补，由 maps_to_value 声明）一致；自述区间必须含 ci_on 指定的估计；声明 wilson/normal/agresti-coull 或 clopper-pearson(全成功/全失败) 时闭式复算并比对，容差 0.15pp",
+    "limit": "分布表形态仍未收；k 或 n 缺一则退化为人工复核；其余比例型条目因原文未给基数，未补字段"
+   },
+   "doc_latest": "docs/110-distribution-table-arith.md",
+   "distribution_form_resolved": {
+    "tool": "tools/protocol_check.py v0.4.9",
+    "field": "distribution",
+    "checks": [
+     "D1 count == len(ids)",
+     "D2 sum(count) == denominator",
+     "D3 sum(len(ids)) == denominator",
+     "D4 id 单一归属",
+     "D5 级别名唯一",
+     "D6 ids 并集 == universe（不缺不多）"
+    ],
+    "why_declarative": "全库 127 文件里真实分布表只有 1 张；编号压缩写法（S-02/03/05）与格内中文（「中的 6 条」）需要语义判断，通用 md 解析器的误报会变成 CI 噪声",
+    "measurement": "表格行含 ×N 的共 23 行，其中 22 行是预算表/计数列/浓度档，仅 semi-equip §2 真属分布表",
+    "first_registration": "semi-equip-audit claims 0 -> 1（kind=general，按原文逐行照录，未改数字）",
+    "result": "D1+D2 命中并降级 warn，D3/D4/D5/D6 通过，整份 verdict=pass_with_warnings",
+    "precise_finding": "编号合计 6+3+1+1=11 与标题一致，标注合计 5+3+1+1=10；矛盾唯一来源是 R0 的 ×5，改 ×6 即全表自洽",
+    "acknowledgement_design": "known_inconsistency 必须列 expects；实际失败集合与 expects 不等时差额仍 blocker；修好后未撤销则 stale warn",
+    "still_not_checkable": [
+     "level_basis_traceable 只做出处存在性检查",
+     "级别穷尽依赖声明 universe",
+     "「哪一列是计数」仍是人工声明"
+    ],
+    "self_test": "82 -> 95 assertions, 95 ok",
+    "regression": "13 repos / 55 claims: verdict、blocker、warning 计数零差异"
+   }
+  },
+  {
+   "id": "OBS-002",
+   "title": "数字信号只认百分比与倍数，量级与单位全漏",
+   "doc": "docs/104-numeric-signal-recall-gap.md",
+   "date": "2026-12-30",
+   "status": "recorded",
+   "seen_in": [
+    "leo-constellation-audit/docs/RESULTS.md: Starlink users 600万 / 1000万",
+    "leo-constellation-audit/docs/RESULTS.md: 千帆1.5万+GW1.3万+鸿鹄1万=3.8万颗",
+    "solid-state-audit/docs/审计方法.md: 260-480 Wh/kg, 400 Wh/kg"
+   ],
+   "mechanism": "classify() 入口条件为 has_pct or has_mult or (has_money and COMPARE)；量级单位（万/亿/Wh/kg/颗/款/台）不在任何一路信号里",
+   "evidence": "直接调用 classify()：上述三条文本全部返回 None；同仓带百分号的偏差句全部被扫到",
+   "consequence": "候选清单系统性偏向相对量。leo-constellation-audit 最重要的 wanxing-total-38k（38000 颗）从未出现在候选里，是人工登记的",
+   "why_not_fixed": "加量级信号会全仓重算召回（当前 131 条，增量未知可能数倍）；误报风险高于百分比；VALUE_KEYS/UNIT_KEYS 已有按猜测列清单、合成夹具全过而真实台账未校准的教训",
+   "next_trigger": "单位表不按推测清单扩：仅当出现「单位明确、确为审计结论量、且被扫描器漏掉」的具体实例（须给出仓/文件/行号/原文与判为结论量的理由）才单点扩表，并同跑 13 仓全量回归给出逐仓 verdict 差异；帧/人/kW·h/元每Wh 本身不构成触发条件",
+   "distinct_from": "OBS-001 是装不下（扫到了但没有 kind 能承载非单值形态），OBS-002 是没扫到（连候选都不是）",
+   "resolution": {
+    "fixed_in": "tools/claim_scan.py v0.8.2 (commit c3b29fd)",
+    "measured": {
+     "repos": 13,
+     "baseline_candidates": 131,
+     "unfiltered_magnitude": 192,
+     "shipped": 160,
+     "new_candidates": 29,
+     "delta_pct": 22.1,
+     "already_registered_pct": 17.2
+    },
+    "guards_added": [
+     "strip currency amounts before the magnitude match, so budgets stay out",
+     "ledger tables: skip test_method/reference_standard/source/as_of/dimension and *_est/_plan/_weeks/_status/_band columns"
+    ],
+    "self_test_assertions": 41,
+    "remaining_noise": "2 条，均为「金额 + 量级」同时命中的预算行",
+    "follow_up": "13 仓候选基线由 131 条更新为 160 条；leo-constellation-audit(+9) 与 surgical-robot-audit(+5) 需按新候选重扫"
+   },
+   "unit_table_measurement": {
+    "date": "2026-12-30",
+    "method": "离线语料法：按 claim_scan 同一筛选规则缓存 13 仓 114 个文件（每仓 md<=14、表格/JSON<=20），离线跑基线复现 160 条候选，与在线基线计数一致；再在同一缓存上替换 MAGNITUDE 比对候选集合",
+    "baseline": 160,
+    "conservative_units": [
+     "帧/秒",
+     "fps",
+     "帧",
+     "Wh",
+     "元/Wh",
+     "美元/Wh",
+     "元/kWh",
+     "元/W",
+     "元/瓦",
+     "TOPS",
+     "PFLOPS",
+     "TFLOPS",
+     "套",
+     "座",
+     "枚",
+     "人天",
+     "人月",
+     "nm",
+     "μm"
+    ],
+    "conservative_candidates": 164,
+    "conservative_new": 4,
+    "conservative_delta_pct": 2.5,
+    "conservative_new_items": [
+     "eda-coverage-audit/ledger/claims.csv:9 合成 EDA 全球领先（负对照 J1）",
+     "evtol-cost-audit/ledger/claims.csv:8 E20 5 座 200 km 航程",
+     "semi-equip-audit/ledger/claims.csv:8 刻蚀/薄膜覆盖 7/14nm",
+     "semi-equip-audit/ledger/claims.csv:11 国产设备受限 14nm 以下"
+    ],
+    "aggressive_units_added": [
+     "人",
+     "人次",
+     "条",
+     "项",
+     "次",
+     "篇",
+     "GB",
+     "TB",
+     "kg",
+     "吨",
+     "年",
+     "月",
+     "天",
+     "小时"
+    ],
+    "aggressive_candidates": 228,
+    "aggressive_new": 68,
+    "aggressive_delta_pct": 42.5,
+    "aggressive_noise_examples": [
+     "README 文件清单：8 条主张 / 11 项 unittest / 26 条评分",
+     "预算表：0.5 人日、2 人 x 1 人日",
+     "结果表单元格：140 kg -> 32.0 km",
+     "方法叙述：数月级运行数据、1 条 -> UNRELIABLE"
+    ],
+    "verdict": "不扩单位表",
+    "why_not_extended": "保守扩展 4 条新增全部落在 ledger 台账输入行（被审计对象的技术节点与构型参数），零条审计结论；激进扩展 68 条以仓库结构计数、工时、规格值为主。区分参数/计数与结论量靠语义角色而非单位形态，写不成 schema 也无法做成 CI 检查，按纪律只记录为观察",
+    "not_a_fix": "tools/claim_scan.py 仍为 v0.8.2，未改代码；两套扩展均为一次性对比实验",
+    "boundary": "离线语料每仓有上限，非 13 仓全文件，漏配若只存在于未缓存文件则本轮测不到"
+   }
+  },
+  {
+   "id": "OBS-003",
+   "title": "成对结论只登记一侧（对照臂 / 双端口径没有成对约束）",
+   "doc": "docs/105-registration-diff-v082.md",
+   "date": "2026-12-30",
+   "status": "recorded",
+   "seen_in": [
+    "materials-ria-audit/results/RETRACTION_LAUNDERING_STUDY.md:20 对照集 94.4%（主估计 98.6% 与上界 6.6% 已登，对照臂漏登）",
+    "medimaging-audit/ledger/claims.csv M-04 西门子 70%（M-01/M-03 不利判定已登，口径完整的对照臂漏登）",
+    "solid-state-audit/ledger/claims.csv:4 同一良率 90% 与 82% 双口径",
+    "ai-compute-audit/ledger/data_audit.csv N-16-11（1.50->1.27，15.3%）与 N-16-13（1.45->1.18，18.6%）双端"
+   ],
+   "mechanism": "quant_claim 只有 value/unit，没有「主估计 / 对照臂 / 上界 / 区间端点」这类角色字段；登记时人工挑一条，缺的一侧不会触发任何 blocker",
+   "evidence": "13 仓 160 条候选复核：materials-ria-audit 的 claims.json 登了 98.6% 与 6.6%，唯独 94.4% 既未登记也无说明；medimaging-audit 的 unregistered_note 原本只写「判据非结果」，7 条对象宣称无说明",
+   "consequence": "少登一侧就能让「不可比 / 改善幅度 / 方向」这些真正被引用的信息消失：94.4% 被当上限引用会得出与原文相反的结论；N-16-11 只取单端会丢掉 15.3% 的改善幅度",
+   "why_not_checkable": "成对关系不在 schema 里，机器无法判断两条 claim 属于同一次比较；按 value 相近或同一 evidence 文件配对会产生大量误报（同一报告里通常有多组独立数字）",
+   "next_trigger": "出现可机器判定的成对形态再收：两条 claim 的 unit 必须落在同一 quantity、且 from/to 之一相同（同一次改造的不同臂），才算「同一 metric 成对声明」——当前 2 条 pair 的 from 为 1.50/1.45，不同，不计入。或 quant_claim 增加 arm 角色字段且真实台账出现两例以上；在此之前只做人工复核，不设自动配对。",
+   "distinct_from": "OBS-001 是形态装不下，OBS-002 是没扫到；OBS-003 是扫到了、也登得下，但只登了一侧——属于登记纪律缺口，不是工具缺口",
+   "resolution": "四条实例已按人工复核收口：materials-ria-audit 补登 laundering-control-94.4（quote_scope 强制同附 1455 基数与 Wilson 4.5-6.9%，并写明对照集低估全领域）；medimaging-audit 补登 siemens-70pct 并逐条写明 M-02/M-05/M-06/M-08/M-09/M-10/M-11 不登记理由；solid-state-audit 在 unregistered_note 写明 260-480 Wh/kg 与 400 Wh/kg 保留台账；ai-compute-audit 在 unregistered_note 写明 N-16-11/N-16-13 待区间型 kind。边界：能保证「每条未登记项都有成文理由」，不能保证「理由都对」",
+   "recheck_baseline": {
+    "repos": 13,
+    "candidates": 160,
+    "claims_after": 51,
+    "repos_changed": [
+     "materials-ria-audit",
+     "medimaging-audit",
+     "semi-equip-audit"
+    ],
+    "gaps_found": 3,
+    "gaps_remaining": 0
+   },
+   "trigger_recheck_2026_12_30": {
+    "condition_1": "同一 evidence 内同一 metric 成对 range/pair -- NOT MET",
+    "condition_1_detail": "12 个多 claim 组，真分布：form=pair 2 条、form=range 1 条，全在 ai-compute 一个文件；2 条 pair 的 from 为 1.50/1.45，是两次独立改造，不是同一比较的两臂",
+    "condition_2": "quant_claim 有 arm 角色字段且真实出现两例以上 -- NOT MET（字段不存在，且先加字段等实例属空转）",
+    "action_taken": "不加 arm 字段；把 form=pair 漏登幅度 note 升为 warn，并复算两个方向的幅度",
+    "hit": "ai-compute-audit tianyi-pue-145-to-118（18.6207%），同文件 immersion-vs-air-pue-15.3 已写 15.3% 形成对照",
+    "regression": "13 repos / 57 claims：恰好 1 条变化，其余 56 条零差异",
+    "still_not_checkable": "unregistered_note 的「理由都对」不可查，与 OBS-004 同一条边界"
+   }
+  },
+  {
+   "id": "OBS-004",
+   "title": "自述字段的机器化上限：能检查声明的一致性，不能检查声明为真",
+   "doc": "docs/102-eval-validity.md",
+   "date": "2026-12-30",
+   "status": "recorded",
+   "seen_in": [
+    "eval_validity.py v0.4.0 C24/C25/C26/C27：把 zero_detection_meaning / eval_total_evidence / eval_date_evidence / method_union_coverage 四项从「不可检查」推到「可检查一致性」",
+    "docs/102-eval-validity.md 第 6 节八条缺口"
+   ],
+   "mechanism": "eval_total_source 填 official 与填 estimated 在机器看来只差一个字符串。C25 要求附定位串，把「声称官方」压成「指出在哪」，但无法验证定位所指处是否真写了该数字。同构的有：method_union_coverage 是自述条数、zero_detection_meaning 是自述枚举、cutoff.eval_date 是自述日期、dp_epsilon 是自述隐私预算。",
+   "evidence": "v0.4.0 增量实测：现有 5 条示例在 v0.3.0 下 accepted=1/provisional=1/unaccepted=3；直接升到 v0.4.0 后 accepted=0/provisional=1/unaccepted=4（example-multimethod-clean 因 official 无定位降为 unaccepted），加 --legacy-v030 回退后与 v0.3.0 逐条一致。补齐定位与并集覆盖条数后为 accepted=1/provisional=1/unaccepted=5（示例扩至 7 条，新增 official 无定位、并集覆盖率不足两条拦截示例）。",
+   "consequence": "继续加字段不会补上这个缺口，只会把「缺字段」变成「字段填错也不报」，同时给虚假合规提供外观；因此 v0.4.0 止步于一致性检查，八条缺口写进文档而不设新阈值。",
+   "why_not_checkable": "判定「定位是否指向真实内容」「覆盖条数是否真实」需要联网核对或逐条人工复核，离线门禁与 CI 都做不到；且没有可靠的外部标定来源可以给出阈值。",
+   "next_trigger": "只在出现可自动核验的来源形态时才收：定位串指向本仓内文件且门禁能读取该文件做子串匹配（可升级为可核验），或官方基准提供机器可读的题数清单（JSON/CSV）且被两例以上引用。在此之前自述字段只做一致性与占位检查。",
+   "distinct_from": "OBS-001 是形态装不下、区间结论只得单端；OBS-002 是扫描器单位表漏配；OBS-003 是登记纪律漏一侧；OBS-004 是字段本身可以填假值——不是没检查，而是检查的天花板在一致性。",
+   "resolution": "v0.4.0 落地可机器化部分：C24（zero_detection_meaning，只对检测型方法生效，纯 time_split 排除）、C25（official/paper/readme 支撑 clean 须有 eval_total_evidence）、C26（纯 time_split 支撑 clean 须有日期出处，warning 级）、C27（method_union_coverage 下界不低于 scanned，纯算术）；自检 84→111 条断言，110 条首跑通过后补 1 条纯 time_split 断言。"
+  },
+  {
+   "id": "OBS-005",
+   "title": "算术自洽不等于结论成立：自洽率天然很高，检查器的主要产出是排除低级错误",
+   "doc": "docs/106-stat-report-arithmetic.md",
+   "date": "2026-12-30",
+   "status": "recorded",
+   "seen_in": [
+    "protocol_check.py v0.4.5 SR1–SR8（区间含点估计、level 对 alpha、p 值域、聚簇标准误、df 反算、MDE 交叉、Bonferroni 复算）",
+    "知乎 2026-12-11 区间算术实录：906 份公开论文/临床/榜单，96.5% 自洽或符合惯例，余 32 份差异肉眼难辨",
+    "知乎 2026-12-14 10,413 份表格离线核对：85.5% 算术自洽"
+   ],
+   "mechanism": "算术类检查判的是内部一致性：区间含点估计、p 值在 [0,1]、df 与设计相符、调整后 alpha 等于 alpha/n_tests。一份被整体编造或整体算错的报告可以完全自洽——只要每一处都用同一个错误数字算下去。反过来，自洽率高不代表质量高：96.5% 与 85.5% 两个自洽率说明绝大多数条目本来就没问题，检查器的边际价值集中在少数条目上，且集中在低级错误（小数点、未同步刷新均值格、df 错位）。",
+   "consequence": "把「通过算术检查」写成「结论成立」是过度声称；算术检查只能作为结论成立的必要条件，不能作为充分条件，也不能折算成质量分数。",
+   "why_not_checkable": "要判「均值是否选错了被平均的对象」（等权 vs 加权、含不含合计列、含不含对照臂）需要读语义；要判「数字是否来自真实实验」需要外部核验。两者都超出离线门禁。",
+   "next_trigger": "只在同时满足两条时才做表格均值复算器：能自动取得带列结构的真实台账（可解析出列与均值单元格），且有两例以上真实台账需要复算。在此之前由人工复核承担。",
+   "distinct_from": "OBS-004 是字段可以填假值（声明与事实脱钩）；OBS-005 是所有字段都真、算术也自洽，但算的对象选错了——不是检查不到，是检查的对象不对。",
+   "resolution": "v0.4.5 只做能复算的八项，不设最小簇数、MDE 数值、效应量下限；表格均值复算与多轮采样口径记为观察，不进协议。"
+  },
+  {
+   "id": "OBS-006",
+   "title": "该聚簇而没声明聚簇：SR5 只在声明后生效，不声明即静默通过",
+   "doc": "docs/108-stat-test-and-cluster-bypass.md",
+   "date": "2026-12-30",
+   "status": "landed",
+   "seen_in": [
+    "materials-ria-audit protocols/claims.json 新增 stat_test `laundering-random-vs-control-gap`",
+    "results/RETRACTION_LAUNDERING_STUDY.md 第 19–22 行：37 篇/487 条、20 篇/1455 条"
+   ],
+   "mechanism": "SR5 的触发条件是 claim 里已经出现 clusters 或 cluster_key。声明了才检查（缺 se_method 拦、iid 拦、cluster_robust 放行），不声明则整条规则不执行。真实材料正属此类：487 条引用分布在 37 篇撤稿论文下、1455 条分布在 20 篇下，引用在论文内正相关，合并标准误低估不确定性，p=1.49e-4 偏乐观；而台账只有论文总数与引用总数，没有逐论文的引用数与披露数，本仓算不出聚簇标准误。结果是「什么都不声明」比「老实声明」更容易过门禁。",
+   "consequence": "门禁能保证的是「说清了自己用了什么假设」，不能保证「用对了假设」；因此这条 claim 登记为 supported，但其 p 值必须以 note 形式带上「i.i.d. 假设、偏乐观」的标注，不得单独引用 p 值。",
+   "why_not_checkable": "判「是否存在聚簇」需要知道数据的生成单位（一篇论文下有多少条引用），现有 evidence 只有总数；词表启发式（同时出现「N 篇」与「M 条」即 warn）会误伤「统计 487 条新闻」这类表述，且拿不到簇数，无法让检查前进一步。",
+   "next_trigger": "某仓 evidence 落盘逐簇计数表（每篇论文的引用数与披露数）时，SR5 升级为真正的簇稳健复算：须报簇数与簇内相关处理，闭式复算 deff 与聚簇校正有效样本量，区间改按簇校正；校正后区间若不排除 0，claim 降级。在此之前由 SR13 承担敏感性申报（v0.4.10），但 SR13 只在声明 independence 后生效——删声明即回 pass，账要记着。",
+   "distinct_from": "OBS-004 是字段可填假值（声明与事实脱钩）；OBS-005 是算术自洽但对象选错；OBS-006 是规则只在声明后生效，不声明即绕过——属覆盖缺口，字段全真、算术全对，缺的是分组粒度。",
+   "resolution": "本轮不扩规则：只把 design.se_method 也纳入识别（v0.4.7，避免把「写在 design 里」误判为没写），并记录触发条件。",
+   "doc_latest": "docs/115-empirical-independence.md",
+   "sensitivity_resolved": {
+    "tool": "tools/protocol_check.py v0.4.10",
+    "field": "independence（不触发 SR5 的 clusters/cluster_key）",
+    "what_it_does": "不问标准误对不对，改问结论依赖什么：只声明 n_units 与 n_obs 即可闭式反算临界簇内相关 rho*",
+    "formula": "deff(rho)=1+(m_bar-1)rho; rho*=(deff*-1)/(m_bar-1), deff*=(z/z_alpha)^2",
+    "first_real": "materials-ria-audit 57 篇 / 1942 条 -> rho*=0.0830，低于 0.10 经验下限即 warn；rho=0.10 时 p 由 1.49e-4 升到 0.0676",
+    "second_real": "medimaging-audit 用 unknown_reason 声明簇结构不可知（原文未说 60 例是否独立），常驻 warn，不填猜的 n_units",
+    "not_resolved": "P7 探针：删掉 independence 声明即回到 pass —— 规则仍只在声明后生效，「沉默优于老实声明」的机制没被消灭，只是把偏乐观从散文变成一个可比的数字",
+    "threshold_discipline": "ICC_LOW=0.10 来自外部经验值且必须带 icc_reference；不设簇数下限（42 簇经验法则只作方向性说明）",
+    "still_not_checkable": [
+     "proportion 的 Wilson 区间同样按 i.i.d. 算，但其 claim 无 p 值，IC2 无法反解 z",
+     "逐簇计数表落盘后仍应升级为真正的簇稳健复算，rho* 只是敏感性"
+    ],
+    "self_test": "95 -> 105 assertions, 105 ok",
+    "regression": "13 repos / 55 claims: 零差异"
+   },
+   "paired_interval_resolved": {
+    "field": "independence.compare（claim_id + self_units/self_obs + other_units/other_obs）",
+    "what_it_does": "不算簇稳健区间，只回答「用区间不重叠判断显著，在多大的簇内相关下失效」",
+    "formula": "reach(rho)=sum(h_i*sqrt(1+(mbar_i-1)rho))；二分求 reach(rho)>=|c1-c2|",
+    "first_real": "materials random-98.6 vs control-94.4 -> rho*=0.0475，同数据 z 检验 0.0830",
+    "not_resolved": "P5 探针：删掉 compare 即回 supported —— 与 SR13 同源，声明式规则不消灭「沉默优于老实声明」",
+    "limits": [
+     "两侧共用一个 rho，不能表达两组不同的簇内相关",
+     "比例场景分母含大量零事件，m_bar 被放大，deff 仍是标准近似",
+     "中点取区间中点以避开 complement 坑，但不用于点估计复算",
+     "form=range 的配对只在自检覆盖，真实台账无实例"
+    ],
+    "self_test": "105 -> 117 assertions, 117 ok",
+    "regression": "13 repos / 57 claims: 仅新声明那条变化，其余 56 条零差异"
+   },
+   "empirical_resolved": {
+    "tool": "tools/protocol_check.py v0.4.13",
+    "field": "independence.empirical（source/rows_path/n_field/k_field + n_units/n_obs/k_total/se_cluster/deff/rho_obs）",
+    "trigger_hit": "materials-ria-audit results/launder_random.json（37 篇 sampled/disclosed）、results/launder_pilot.json（20 篇）、results/launder_calib.json（6 篇 EPMC 口径）已落盘逐簇计数",
+    "formula": "Var_cl=g/(g-1)*Σ(k_i-p̂n_i)²/n²；deff=(se_cl/se_srs)²；rho_obs=(deff-1)/(m̄-1)",
+    "measured": {
+     "random37": "rho_obs=0.0695 deff=1.8448",
+     "pilot20": "rho_obs=0.2420 deff=18.3622",
+     "calib6": "rho_obs=0.0051 deff=1.6628（簇数 6，仅指示）"
+    },
+    "verdict_change": "laundering-random-vs-control-gap 由 i.i.d. 显著转为簇稳健不显著（z=-1.5421, p=0.1230）",
+    "refuted": "『对照集低估全领域程度』登记为 unaccepted；更正范围只此一句",
+    "not_resolved": "P4 探针：删掉 empirical 即回 pass_with_warnings —— 与 SR13/IC5 同源，规则仍只在声明后生效（另记 OBS-010）",
+    "limits": [
+     "calib6 的 6 个簇低于 IC8 下限，只是指示",
+     "Wald 在小 p 下不稳（random 下界 0.000015）",
+     "抽样上限 PER_CITE=60/80，非全量普查",
+     "合并 57 篇 rho_pooled=0.4729 把组间差吸收进簇内相关，不能用于组间比较",
+     "未做 cluster bootstrap 对照"
+    ],
+    "self_test": "121 -> 136 assertions, 136 ok",
+    "regression": "13 repos / 57 claims: 零差异"
+   }
+  },
+  {
+   "id": "OBS-007",
+   "title": "等价性与阴性结论在审计台账里没有形态：equivalence_margin 分支至今零命中",
+   "doc": "docs/109-threshold-test-recompute.md",
+   "date": "2026-12-30",
+   "status": "recorded",
+   "seen_in": [
+    "13 仓 protocols/claims.json 共 55 条 claim 全量字段扫描",
+    "关键词扫描 equivalence/conclusion/TOST/无差异/未发现差异/不显著/等价：零命中"
+   ],
+   "mechanism": "check_stat 里 conclusion=null 时要求 power.mde 与 equivalence_margin，但 55 条真实 claim 里没有任何一条声明 conclusion，也没有任何一条写「无差异/不显著/等价」。审计仓只登记「有数字的结论」，「没发现问题」通常写在 README 或 note 里，不进 claims。结果是 TOST 相关分支在真实数据上永远不会执行，写再多算术也只是自测里的构造用例在跑。",
+   "consequence": "本轮因此不扩 equivalence 规则，改为做有真实形态的阈值检验（SR12）。等价性检查保留在代码里作为构造用例覆盖，不宣称它在真实台账上生效。",
+   "why_not_checkable": "阴性结论要机器化，前提是台账愿意把它登记成一条 claim 并给出 MDE 与等价界；当前没有任何一仓这么做，而按文本反推「这句话是不是在说没差异」不可靠。",
+   "next_trigger": "任一仓把「未发现差异/不劣于」写成 claim 并给 equivalence_margin 时，启用 TOST 算术：等价判定必须用 1-2α 区间，CI 落在 [-m,+m] 内才算等价；两个单侧 p 的较大者须 < α。在此之前不预设 margin 数值。"
+  },
+  {
+   "id": "OBS-008",
+   "title": "同一行两个量巧合重合：一个给两端不给幅度、一个给幅度不给两端",
+   "doc": "docs/113-obs003-trigger-recheck.md",
+   "date": "2026-12-30",
+   "status": "recorded",
+   "seen_in": [
+    "ai-compute-audit/ledger/data_audit.csv N-16-13：PUE 1.45→1.18（无幅度）、训练吞吐 +18.6%"
+   ],
+   "mechanism": "form=pair 缺 delta_pct 时，按两端算出的降幅（18.6207%）与同文件另一量的幅度（吞吐 18.6%）几乎相同；若按「数值对得上」补登，delta_pct 的算术校验会通过，把一个不属于该量的数字确认下来",
+   "consequence": "delta_metric 的 blocker 只在已声明 delta 时生效；未声明时整条判断留给人，属于登记纪律而非算术缺口",
+   "why_not_checkable": "判断「原文是否给了该量的幅度」必须读原文，机器只能查声明之间的一致性（与 OBS-004 同一条边界）",
+   "next_trigger": "出现原文明确给出幅度、台账却按另一种 formula 或另一个量登记的具体实例时，再考虑把 delta_metric 的必填从「已声明 delta」放宽到「pair 型一律」；在此之前不加限制",
+   "distinct_from": "OBS-003 是少登一侧；OBS-008 是两侧都登了、但数值可能张冠李戴"
+  },
+  {
+   "id": "OBS-009",
+   "status": "recorded",
+   "title": "七条候选窄口在真实台账上全部零命中：不做 v0.4.13",
+   "doc": "docs/114-narrow-check-census.md",
+   "mechanism": "收尾 v0.4.12 后 OBS-001..OBS-008 的 next_trigger 全部未命中，于是列了七条候选窄口逐条量：百分比单位超过 100（0/57）、未来日期（0/57）、同仓重复 id（0/57）、evidence 路径不存在（0/57）、precision=month 但日期到日（0/10）、kind=general 带可引用数字（0/6）、can_be_quoted=true 无 quote_scope（0/49）。全部零命中。另有两条看着像缺口实为合法：unit 内含数字 14 条全为 BF16/@64/p95 正常写法；can_be_quoted=false 却带 quote_scope 的 3 条是「说明为何不可引用」",
+   "why_not_built": "零命中的廉价守卫写起来永远绿，却要每次改工具都背自检、回归、文档与一次发布；自检分支能跑不等于真实台账有意义。docs/109 与 docs/113 的先例是记成待观察，等真实反例再启用",
+   "coverage_note": "逐仓 claim_scan 得 106 候选 对 57 claim，差额不是欠账：候选是句内有数字、一条 claim 常覆盖多个候选、相当比例是输入量而非结论量；hopto-audit 的 0 条为零 by evidence（只有预注册判据 ≥80%，无实测结果，按纪律不登记）",
+   "census": [
+    {
+     "check": "pct over 100",
+     "rule": "unit has % and value>100",
+     "hits": "0/57"
+    },
+    {
+     "check": "future source_date",
+     "rule": "source_date > today",
+     "hits": "0/57"
+    },
+    {
+     "check": "duplicate claim id",
+     "rule": "id uniqueness per file",
+     "hits": "0/57"
+    },
+    {
+     "check": "evidence path missing",
+     "rule": "path resolvable in repo corpus",
+     "hits": "0/57"
+    },
+    {
+     "check": "precision vs date",
+     "rule": "precision=month but date has day",
+     "hits": "0/10"
+    },
+    {
+     "check": "general with quotable number",
+     "rule": "kind=general and has value",
+     "hits": "0/6"
+    },
+    {
+     "check": "quotable without scope",
+     "rule": "can_be_quoted=true and no quote_scope",
+     "hits": "0/49"
+    }
+   ],
+   "next_trigger": "任一维度出现真实反例（须给出仓/文件/行号/原文与判为结论量的理由）时，按对应判据单点启用，并同跑 13 仓全量回归给出逐仓 verdict 差异；在此之前不设检查，也不因为零命中而预先写守卫"
+  },
+  {
+   "id": "OBS-010",
+   "status": "recorded",
+   "title": "empirical 可选：删声明即回 pass；合并簇内相关不能用于组间比较",
+   "doc": "docs/115-empirical-independence.md",
+   "date": "2027-01-01",
+   "mechanism": "IC6–IC11 只在 independence.empirical 存在时执行，删除该块即退回 SR13 的假设口径，verdict 回到 pass_with_warnings——P4 变异探针实测。要变必填，门禁须按仓约定路径主动探测逐簇计数文件，那是扫描式而非声明式，本轮不做。第二个坑：57 篇合并算得 rho_pooled=0.4729（deff 16.64），该值把组间差异 4.1296pp 当作簇效应吸收，用于组间比较会过度保守；正解是分侧 rho（0.0695 / 0.2420）各自入方差，合计量只描述整体离散，不描述组间对比。",
+   "distinct_from": "OBS-006 是「没有逐簇计数」，已由 v0.4.13 落地；OBS-010 是「有了计数仍可选择不声明」，以及合计量与分侧量的使用边界",
+   "next_trigger": "出现「同一 independence.compare 两侧都已有逐簇计数文件、claim 却未声明 empirical」的真实实例（须给出仓/文件/行号与两侧文件路径）时，把 empirical 从可选升为 compare 必填，并同跑 13 仓全量回归给出逐仓 verdict 差异；在此之前保持可选"
+  }
+ ],
+ "quant_claim_forms": {
+  "tool_version": "v0.4.4",
+  "form=range": "lower/upper 端点序，value 须落在区间内，禁止 delta_pct/delta_formula（范围方向无意义）",
+  "form=pair": "from/to 方向有意义，value 须为某一端；delta_pct 须配 delta_formula 与 delta_metric",
+  "delta_formula_enum": [
+   "(from-to)/from",
+   "(to-from)/from"
+  ],
+  "delta_tolerance_pp": 0.1
+ }
 }
