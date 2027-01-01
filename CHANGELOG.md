@@ -1,3 +1,21 @@
+## 2027-01-01 — 协议索引 v0.5.27：`ci95` 的口径被算术抓出来
+
+> 协议索引 v0.5.26 → v0.5.27；`tools/protocol_check.py` 仍为 v0.4.13（本轮无代码改动）。
+
+**一条新 claim 先被拦下，才发现字段名一直在说另一件事。** 给 `medimaging-audit` 补登记第四条判据 J2（EIG 负对照 UNRESOLVED 20/20）时，`proportion.ci95` 按双侧 95% 精确区间填 `[83.16,100]`（k=n=20），门禁直接回 blocker：重算是 `[86.089,100]`。读代码：`cp_lower(n, alpha=0.05)` 的 docstring 原文是 "Clopper-Pearson one-sided lower bound when all n trials succeeded"，返回 `alpha**(1/n)`。也就是说 `ci95` 一直是单侧 95% 下界，数值上等于双侧 90% 区间下界；双侧 95% 精确下界是 `0.025**(1/n)`。
+
+**为什么以前没暴露。** `medimaging-audit/cm1-j1b-class-acc`（60/60）单侧 95.1297%、双侧 94.0371%，差 1.0927pp，判据 ≥90%，两种口径都过，note 里本就写了「95% 单侧下界」。n 掉到 20，差涨到 2.9325pp；阈值若落在 83.1567%–86.0892% 之间，口径选择就能翻转判定。方向上说清楚：单侧 95% 下界更宽松，是偏激进，不是偏保守。
+
+**本轮不改字段。** 58 条 claim 里没有一条用 `ci95` 下界与阈值做显式比较，按「先量真实形态再写检查」等真实实例再拆 `ci95_low_onesided` / `ci95_low_twosided` + `ci_sided`。登记为 `OBS-011`，`next_trigger` 写死了触发条件必须给出仓、claim id、阈值与两种口径数值。
+
+**覆盖扩充一条。** `medimaging-audit` claims 8 → 9：`cm1-j2-eig-negative-control`，`quant_claim`，value=100%，proportion 20/20，`ci95=[86.09,100]`（单侧口径），`quote_scope` 限定「负对照成立，指指标没把不可分误报成可分，不指 EIG 分辨率高」。J1 / J1b / J2 / J3 四条判据至此全部登记完毕。
+
+**仍不登记的那条。** `docs/RESULTS.md` §3 的「11 条主张 E0=3 / E1=1 / E2=7」写不成 schema：`distribution` 要求每级给 `ids` 字符串清单（D1 count==len(ids)、D3 合计==分母），原文只给等级计数、未给 11 条 id，硬填会把 D1/D3 变成假满足。按纪律不登记，也不为它单独编一条只带数字的 `general`。
+
+**回归。** `medimaging-audit` 8 → 9 条：新增 1 条 SUPPORTED；原 8 条 verdict 逐条不变（`cm1-j1b-exceeds-threshold` 的 SR5 常驻 warning 未消、`cm1-j4-power-gap` 与 `medimaging-crosscaliber-violations-2` 的 general 描述性 warning 未变）；仓级 verdict 仍 `pass_with_warnings`，无新 blocker。
+
+**CI 证据补一条，并纠正上一次的口径。** `materials-ria-audit` 的 `protocols` workflow 是 checkout `frontier-watch` main 后跑门禁。它上一次 push 的 run 创建于 09:04:51Z，而 `protocol_check.py` v0.4.13 的提交是 09:05:37Z——那次的 success 用的是 v0.4.12，不能当 v0.4.13 的证据。补一次 `workflow_dispatch`：run `53117312637` @ 09:08:54Z **completed success**，job `164484420136` success，此时 main 已是 v0.4.13，`empirical` 与仓内 `source` 逐篇计数读取在真实 CI 上通过，job 级证据成立。job 日志仍未读到（`objects.githubusercontent.com` 连接超时，历史多次 403），不写成「读出了 verdict 行」。
+
 ## 2027-01-01 — 协议索引 v0.5.26 ／ protocol_check v0.4.13：逐簇计数落盘，`OBS-006` 触发落地
 
 > 协议索引 v0.5.25 → v0.5.26；`tools/protocol_check.py` v0.4.12 → v0.4.13。
