@@ -1,3 +1,23 @@
+## 2027-01-01 — 协议索引 v0.5.28 ／ protocol_check v0.4.14：缺日期可以，但要写在 claim 上
+
+> 协议索引 v0.5.27 → v0.5.28；`tools/protocol_check.py` v0.4.13 → v0.4.14。
+
+**这轮没有发明新指标，只关掉一条一直开着的无声明通道。** 顺带说明一句：`OBS-011` 的触发条件（`ci95` 下界与阈值显式比较且两口径跨阈值）本轮仍未命中，所以 v0.4.13 的 `ci95` 现状不动。
+
+**原先只是一句 warning。** v0.4.13 的 `check_quant` 对缺 `source_date` 的处理是无条件的 `warns.append("source_date missing: a figure without a date cannot age")`。13 仓实测命中 3 条，全在 `leo-constellation-audit`（`wanxing-total-38k`、`media-40k`、`media-53k`），其中两条 `can_be_quoted=true`。warning 混在二十多条同类告警里，读不出任何东西。
+
+**仓里其实已经写过了，写在了没人读的地方。** 该仓 `protocols/claims.json` 的 `unregistered_note` 原文写着「既有三条 claim 均未写 `source_date`……建议作者补来源时点，此处不代为编造日期」。判断是对的，但它挂在仓级、不在 claim 上。只读单条 claim 的消费者——别的仓的引用脚本、CI 摘要行、外部读者——都看不到它。于是「证据确实没有日期」这个合法状态，和「作者漏写」在数据上长得一模一样。`unknown_reason`、`zero_claim_reason`、`n_units_note` 当初都是为同一件事加的，这次补的是最后一条还没通道的字段。
+
+**改动。** 新增 `source_date_absent_reason`（≥20 字符）：无日期且无理由 → blocker；无日期且理由够长 → note；理由够长但 `can_be_quoted=true` → note + **warn**；理由非空但太短 → blocker；日期与理由并存 → warn（自相矛盾，门禁不猜哪个是真的）；`kind=general` 不受约束。`can_be_quoted` 只 warn 不自动降级——改结论不是门禁该做的事。
+
+**三条真实命中，没有一个日期是编的。** 理由全部来自证据本身：`RESULTS.md` 顶部那行「日期：2026-12-22 · 判据冻结于代码，跑分即结论」是**复核日期**，不是这三个数字的来源时点。把复核日期填进 `source_date` 会让一条媒体口径数字看起来像 2026-12-22 的事实，比留空更有害。所以留空、写明为什么空。
+
+**变异测试（在真实仓 claims 上做）**：P1 删 `media-53k` 的理由 → blocker；P2 `media-40k` 理由缩到「没日期」→ blocker；P3 同时给 `source_date` 与理由 → `pass_with_warnings`（warn 而非 block）；P4 两条 `can_be_quoted` 改 false → `pass`；P5 在干净的 `evtol-cost-audit` 加一条无日期 claim → blocker（不是 leo 特例）；P6 在 `cavegs-audit` 加一条无日期 `kind=general` → `pass_with_warnings`（不误伤描述性条目）。
+
+**回归。** 13 仓：12 仓 verdict 与 v0.4.13 逐仓一致（`pass` 5、`pass_with_warnings` 7）。`leo-constellation-audit` 补齐理由前是 `fail`，补齐后 `pass_with_warnings`，warning 由 3 条「缺日期」变成 2 条「可引用但无时点」。自检 136 → 142 assertions（S10 改写，新增 S121–S126）。
+
+**边界，不写成已解决。** 门禁只查理由写了没有、写了多长，不查理由对不对——写一句 20 个字的空话也能过，这与 `OBS-004`（自述字段只做一致性检查、不做真实性核验）同一边界。`wanxing-total-38k` 与 `media-40k` 仍 `can_be_quoted=true` 且无日期：可引用却说不清何时成立，只 warn，不降级。`kind=general` 保持原 warning。记 `OBS-012`，`next_trigger` 写死要求给出「证据里明明有日期、claim 却登记为缺失」的仓/claim id/行号，届时再让理由与证据文本交叉校验。
+
 ## 2027-01-01 — 协议索引 v0.5.27：`ci95` 的口径被算术抓出来
 
 > 协议索引 v0.5.26 → v0.5.27；`tools/protocol_check.py` 仍为 v0.4.13（本轮无代码改动）。
