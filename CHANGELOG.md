@@ -1,3 +1,25 @@
+## 2027-01-01 — 协议索引 v0.5.26 ／ protocol_check v0.4.13：逐簇计数落盘，`OBS-006` 触发落地
+
+> 协议索引 v0.5.25 → v0.5.26；`tools/protocol_check.py` v0.4.12 → v0.4.13。
+
+**先核对 `next_trigger`：这次命中了。** v0.5.25 条目收尾时写「下一轮真正可做的只有三件，且都等外部条件」，排第一的是 `OBS-006` 等某仓落盘逐簇计数表。核对 `materials-ria-audit/results/`：`launder_random.json`（37 篇）、`launder_pilot.json`（20 篇）、`launder_calib.json`（6 篇）三个文件的 `rows` 一直带逐篇 `sampled`/`disclosed`。条件满足，不必再等。
+
+**rho 不再是假设。** 此前 SR13 与 IC5 只能给临界值。有 rows 之后同一个量可以直接量：`Var_cl=g/(g-1)·Σ(k_i-p̂n_i)²/n²`，`deff=(se_cl/se_srs)²`，`rho_obs=(deff-1)/(m̄-1)`。三组实测：随机样本 37 簇 487 条 7 披露 → deff 1.8448、rho 0.0695；对照集 20 簇 1455 条 81 披露 → deff 18.3622、rho 0.2420；全文定标 6 簇 783 条 52 披露 → deff 1.6628、rho 0.0051（簇数低于下限，只作指示）。
+
+**翻了一条结论。** `laundering-random-vs-control-gap` 原按 i.i.d. 登记 z=3.7926、p=1.49e-4。两侧各自入方差：`se_diff=0.026779`、`z=-1.5421`、`p=0.1230`，不显著。原文第 22 行「随机样本更高（98.6% > 94.4%），故对照集**低估**全领域程度」据此登记为 `laundering-control-underestimates-refuted`（`unaccepted`、不可引用）。这是本轮唯一被推翻的结论，也是它值得记下来的原因：算术全对，错在方差口径。两侧洗白率本身、上界 6.6%（过近似）、非披露 ≥93% 都不受影响。
+
+**六条新判据。** IC6 声明的 `n_units`/`n_obs`/`k_total` 必须等于 rows 合计（配对 claim 用 `compare.self_*` 对齐本侧，不是合并值）；IC7 `se_cluster`/`deff`/`rho_obs` 必须等于重算值，缺字段也拦——重算才是声明 rows 的意义；IC8 簇数 <10 时 rho 只作指示；IC9 rho 越出 [0,1) 如实报出；IC10 `icc_assumed` 低于实测 rho 即 warn，那份敏感性是乐观的；IC11 两口径结论不同时 `compare.caliber` 必填、选 `iid` 还要 `caliber_reason`。
+
+**IC11 是这一版的核心。** 两个口径都算对，错的是事后挑一个支持句子的。门禁不替人选择，只要求把选择写下来。
+
+**顺手修掉一处结构性缺口。** `independence` 此前只在 `stat_test` 上被读取，`quant_claim` 上写了不校验——单侧比例（`laundering-random-98.6`、`laundering-control-94.4`）正是这种形态。不补这一处，`empirical` 就是个没人验证的字段，与 `OBS-006` 描述的失效同型。
+
+**变异测试（真实数据）**：P1 `se_cluster` 小 11% → blocker；P2 删 `caliber` → blocker（两口径仍冲突）；P3 `k_total` 81→80 → blocker；P5 `source` 指向不含 rows 的文件 → blocker；P6 `icc_assumed=0.05` 低于实测 → warn；**P4 删掉 `empirical` 退回旧形态 → pass_with_warnings**。
+
+**边界**：P4 说明规则仍只在声明后生效，删声明即回绿，记 `OBS-010`；合并 57 篇的 `rho_pooled=0.4729` 把组间差吸收进簇内相关，不能用于组间比较；6 簇组只作指示；Wald 在小 p 下不稳；抽样上限 `PER_CITE=60/80`，非全量普查；**未做 cluster bootstrap 对照**，不写成已验证。
+
+自检 121 → 136 assertions；13 仓 57 条 claim 与 v0.4.12 逐条零差异。新增 `docs/115-empirical-independence.md`、`OBS-010`；`OBS-006` 状态改为 `landed` 并附 `empirical_resolved`；`materials-ria-audit` 同步新增 `results/CLUSTER_ROBUST.md`。
+
 ## 2026-12-30 — 协议索引 v0.5.25：七条候选窄口全部零命中，本轮不发布新检查
 
 > 协议索引 v0.5.24 → v0.5.25。`tools/protocol_check.py` **保持 v0.4.12**，`ci.version` 保持 v0.4.12 —— 这一篇记录的是「为什么没有 v0.4.13」。
