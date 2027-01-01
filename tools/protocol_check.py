@@ -31,6 +31,13 @@ assertions. v0.4.0 adds four checks that were previously only prose:
      the result depends on (SR13): given n observations in g units, the critical within-unit
      correlation rho* is closed-form, and a conclusion that only survives below rho=0.08 is weaker
      than one that survives below 0.5 -- the number belongs in the ledger, not in a footnote
+12. empirical independence - v0.4.13 stops treating rho as an assumption whenever the ledger has
+     the per-cluster counts (IC6-IC10): the design effect, the cluster-robust standard error and
+     the observed within-unit correlation are recomputed from the rows themselves, and an
+     icc_assumed below the observed value warns because that sensitivity is optimistic. IC11 then
+     makes the choice of caliber explicit: when one side says "significant" under i.i.d. and
+     "not significant" under cluster-robust, the ledger may not simply quote the friendlier one --
+     independence.compare.caliber has to say which one is being reported, and why if it is i.i.d.
 
     python tools/protocol_check.py --claims protocols/claims.json [--docs .] [--repo .] [--json]
 
@@ -48,7 +55,7 @@ AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k",
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
 BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
 Z = 1.959963985
-VERSION = "v0.4.12"
+VERSION = "v0.4.13"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 FORM_ENDPOINTS = {"range": ("lower", "upper"), "pair": ("from", "to")}
@@ -416,7 +423,7 @@ def check_agent(c, root):
 
 def check_stat(c, root):
     blockers, warns, notes = [], [], []
-    check_stat_report(c, blockers, warns, notes)
+    check_stat_report(c, blockers, warns, notes, root)
     missing = [k for k in STAT_REQUIRED if k not in c]
     if missing:
         return ["missing: " + ", ".join(missing)], warns, notes
@@ -915,6 +922,107 @@ def check_distribution(c, blockers, warns, notes):
 INDEP_ICC_LOW = 0.10         # 外部经验下限：ICC>0.1 即值得处理（见 docs/111 引文）
 INDEP_ICC_HIGH = 0.70        # 整群抽样的常见上端
 INDEP_TOL = 1e-12
+EMP_MIN_UNITS = 10           # 少于 10 个簇时线性化簇稳健 SE 本身不稳，只能当参考
+EMP_COUNT_TOL = 1e-9
+EMP_SE_TOL = 5e-4            # 声明值按 6 位小数舍入
+EMP_DEFF_TOL = 5e-3
+EMP_RHO_TOL = 5e-3
+CALIBERS = ("iid", "cluster_robust", "both")
+
+
+def _load_cluster_rows(emp, root, blockers):
+    """Per-cluster (n_i, k_i) pairs, from inline rows or from a JSON file inside the repo.
+
+    Inline `rows` wins when present, so a claim can be self-contained. Otherwise `source` is read
+    and must exist: a path that silently resolves to nothing would turn a "recomputed from the
+    rows" claim into an unchecked assertion -- the same failure OBS-006 describes for an absent
+    cluster structure.
+    """
+    rows = emp.get("rows")
+    if rows is None:
+        src = emp.get("source")
+        if not src:
+            blockers.append("independence.empirical needs either inline rows or a source path: the "
+                            "recomputation has to read the per-unit counts, not a summary of them")
+            return None
+        if not root or not os.path.isdir(str(root)):
+            blockers.append("independence.empirical.source=%r cannot be read: no repo root given, "
+                            "so the per-unit counts are unverifiable" % (src,))
+            return None
+        path = os.path.join(str(root), str(src).replace("/", os.sep))
+        if not os.path.isfile(path):
+            blockers.append("independence.empirical.source=%r does not exist in the repo" % (src,))
+            return None
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                doc = json.load(fh)
+        except Exception as exc:
+            blockers.append("independence.empirical.source=%r is not readable JSON (%s)"
+                            % (src, exc))
+            return None
+        rp = str(emp.get("rows_path") or "")
+        if isinstance(doc, list) and not rp:
+            rows = doc
+        else:
+            rp = rp or "rows"
+            rows = doc
+            for part in rp.split("."):
+                if isinstance(rows, dict) and part in rows:
+                    rows = rows[part]
+                else:
+                    blockers.append("independence.empirical.rows_path=%r not found under source %r"
+                                    % (rp, src))
+                    return None
+    if not isinstance(rows, list) or len(rows) < 2:
+        blockers.append("independence.empirical rows must be a list of at least 2 units (got %r)"
+                        % (len(rows) if isinstance(rows, list) else type(rows).__name__,))
+        return None
+    nf = str(emp.get("n_field") or "n")
+    kf = str(emp.get("k_field") or "k")
+    pairs = []
+    for i, r in enumerate(rows):
+        if not isinstance(r, dict):
+            blockers.append("independence.empirical rows[%d] is not an object" % i)
+            return None
+        ni, ki = r.get(nf), r.get(kf)
+        if not (_num(ni) and _num(ki)):
+            blockers.append("independence.empirical rows[%d]: fields %r/%r must be numeric"
+                            % (i, nf, kf))
+            return None
+        if ni < 0 or ki < 0 or ki > ni:
+            blockers.append("independence.empirical rows[%d]: need 0 <= %s <= %s (got %s, %s)"
+                            % (i, kf, nf, _fmt(ki), _fmt(ni)))
+            return None
+        pairs.append((float(ni), float(ki)))
+    return pairs
+
+
+def _empirical_stats(pairs):
+    """Linearised cluster-robust quantities for a pooled rate (IC6-IC8).
+
+    p        = sum k_i / sum n_i, the same pooled rate the ledger quotes
+    se_srs   = sqrt(p(1-p)/n), what an i.i.d. claim implies
+    se_cl    = sqrt( g/(g-1) * sum (k_i - p n_i)^2 / n^2 ), the linearisation of a ratio
+               estimator over units -- no assumption about within-unit correlation
+    deff     = (se_cl / se_srs)^2, and rho_obs = (deff-1)/(m_bar-1) inverts deff(rho)
+    """
+    g = len(pairs)
+    n = sum(ni for ni, _ in pairs)
+    k = sum(ki for _, ki in pairs)
+    if n <= 0:
+        return None
+    p = k / n
+    se_srs = math.sqrt(p * (1.0 - p) / n) if 0.0 < p < 1.0 else 0.0
+    num = sum((ki - p * ni) ** 2 for ni, ki in pairs)
+    se_cl = math.sqrt(g / (g - 1.0) * num / (n * n)) if num > 0 else 0.0
+    mbar = n / g
+    if se_srs > 0:
+        deff = (se_cl / se_srs) ** 2
+        rho = (deff - 1.0) / (mbar - 1.0) if mbar > 1.0 + INDEP_TOL else 0.0
+    else:
+        deff, rho = 0.0, 0.0
+    return {"G": g, "n": int(round(n)), "k": int(round(k)), "p": p, "se_srs": se_srs,
+            "se_cluster": se_cl, "deff": deff, "mbar": mbar, "rho": rho}
 
 
 def _norm_sf(z):
@@ -957,7 +1065,115 @@ def _z_of_report(rep):
     return z, "inverted from p (normal approximation)"
 
 
-def check_independence(c, blockers, warns, notes):
+def _report_rho_correction(z, rho, mbar, alpha, rep, warns, notes, tag="rho"):
+    """Apply deff(rho) to a z and say what happens to the verdict.
+
+    When rho comes from the rows rather than from an assumption, a result that stops being
+    significant is not a blocker -- it is a measured fact about this data. It is still a warning,
+    because the ledger would otherwise keep only the i.i.d. number.
+    """
+    deff = 1.0 + (mbar - 1.0) * rho
+    z_adj = z / math.sqrt(deff)
+    p_adj = 2.0 * _norm_sf(z_adj)
+    test = (rep or {}).get("test") or {}
+    p_rep = test.get("p_value")
+    msg = ("%s rho=%.4f -> deff %.3f, z %s -> %.4f, p %s -> %.4g"
+           % (tag, rho, deff, "%.4f" % z, z_adj,
+              ("%.4g" % p_rep) if _num(p_rep) else "n/a", p_adj))
+    if _num(p_rep) and p_rep < alpha and p_adj >= alpha:
+        warns.append(msg + ": significant under independence, not significant at the measured "
+                     "within-unit correlation -- report both numbers, the i.i.d. p-value alone is "
+                     "the optimistic one")
+    else:
+        notes.append(msg)
+    return p_adj
+
+
+def check_independence_empirical(c, ind, nu, no, unit, root, blockers, warns, notes):
+    """IC6-IC9: recompute the cluster-robust quantities from the per-unit counts.
+
+    SR13 could only say "this conclusion stands while rho stays under X". When the ledger carries
+    the per-unit rows, that is no longer an assumption: the design effect and rho are measured.
+    Three things follow, and each is the failure mode of skipping it:
+
+      IC6 the declared counts must equal the rows (g units, n observations, k events); a summary
+          that disagrees with its own source is not a recomputation
+      IC7 the declared se_cluster / deff / rho_obs must equal the recomputed ones -- quoting a
+          rounder number than the data supports is how an optimistic figure survives review
+      IC8 fewer than 10 units: the linearised variance is itself unstable, say so
+      IC9 rho_obs above 1 or below 0 is reported, not silently clipped
+    """
+    emp = ind.get("empirical")
+    pairs = _load_cluster_rows(emp, root, blockers)
+    if pairs is None:
+        return None
+    st = _empirical_stats(pairs)
+    if st is None:
+        blockers.append("independence.empirical: the rows carry no observations at all")
+        return None
+
+    g_decl = emp.get("n_units", ind.get("n_units"))
+    n_decl = emp.get("n_obs", ind.get("n_obs"))
+    k_decl = emp.get("k_total")
+    for name, decl, actual in (("n_units", g_decl, st["G"]), ("n_obs", n_decl, st["n"]),
+                               ("k_total", k_decl, st["k"])):
+        if decl is None:
+            continue
+        if not _num(decl) or abs(float(decl) - float(actual)) > EMP_COUNT_TOL:
+            blockers.append("independence.empirical.%s=%r but the rows sum to %s: the declared "
+                            "counts and the per-unit data disagree" % (name, decl, _fmt(actual)))
+            return None
+    # 配对声明里 self_* 描述的是本侧；顶层 n_units/n_obs 描述合并设计（SR13 用），两者本来不同
+    cmp_ = ind.get("compare")
+    if not isinstance(cmp_, dict):
+        cmp_ = {}
+    nu_exp, no_exp = nu, no
+    if _num(cmp_.get("self_units")):
+        nu_exp = int(round(float(cmp_.get("self_units"))))
+    if _num(cmp_.get("self_obs")):
+        no_exp = int(round(float(cmp_.get("self_obs"))))
+    if g_decl is not None and nu_exp != st["G"]:
+        blockers.append("independence empirical describes %d %s but this side declares %d "
+                        "(compare.self_units wins over the pooled n_units)"
+                        % (st["G"], unit, nu_exp))
+        return None
+    if n_decl is not None and no_exp != st["n"]:
+        blockers.append("independence empirical rows sum to %d observations but this side declares "
+                        "%d (compare.self_obs wins over the pooled n_obs)" % (st["n"], no_exp))
+        return None
+
+    checks = (("se_cluster", st["se_cluster"], EMP_SE_TOL, 6),
+              ("deff", st["deff"], EMP_DEFF_TOL, 4),
+              ("rho_obs", st["rho"], EMP_RHO_TOL, 4))
+    for name, actual, tol, digits in checks:
+        decl = emp.get(name)
+        if decl is None:
+            blockers.append("independence.empirical.%s missing: recomputing it is the point of "
+                            "declaring the rows (recomputed value %.6f)" % (name, actual))
+            return None
+        if not _num(decl) or abs(float(decl) - actual) > tol:
+            blockers.append("independence.empirical.%s=%r but the rows give %s"
+                            % (name, decl, ("%%.%df" % digits) % actual))
+            return None
+
+    pct = st["p"] * 100.0
+    notes.append("independence.empirical: %d %s, %d obs, %d events (%.4f%%); cluster-robust se "
+                 "%.6f vs i.i.d. %.6f (x%.3f), deff %.4f, observed rho %.4f -- measured from the "
+                 "rows, not assumed" % (st["G"], unit, st["n"], st["k"], pct, st["se_cluster"],
+                                        st["se_srs"], (st["se_cluster"] / st["se_srs"])
+                                        if st["se_srs"] else float("nan"), st["deff"], st["rho"]))
+    if st["G"] < EMP_MIN_UNITS:
+        warns.append("independence.empirical: only %d %s -- a linearised cluster-robust variance "
+                     "over fewer than %d units is itself unstable, so rho_obs=%.4f is an "
+                     "indication, not a calibration" % (st["G"], unit, EMP_MIN_UNITS, st["rho"]))
+    if st["rho"] >= 1.0 or st["rho"] < 0.0:
+        warns.append("independence.empirical: rho_obs=%.4f outside [0,1) -- negative within-%s "
+                     "correlation is possible but unusual here; state the mechanism rather than "
+                     "letting the number stand alone" % (st["rho"], unit))
+    return st
+
+
+def check_independence(c, blockers, warns, notes, root=None):
     """SR13: what does this result depend on about the independence assumption?
 
     Clustered data are normal in audit ledgers: 487 citations under 37 retracted papers is not
@@ -1007,6 +1223,10 @@ def check_independence(c, blockers, warns, notes):
         blockers.append("independence declares unknown_reason together with n_units/n_obs: state "
                         "either the counts or that they are unknown, not both")
         return
+    if unk and ind.get("empirical") is not None:
+        blockers.append("independence declares unknown_reason together with empirical rows: the "
+                        "cluster structure is either counted or unknown, not both")
+        return
     if unk:
         if len(unk) < 20:
             blockers.append("independence.unknown_reason is too short to check: name what is missing "
@@ -1034,10 +1254,22 @@ def check_independence(c, blockers, warns, notes):
                      "design effect 1" % (nu, unit))
         return
 
+    emp_stats = None
+    if ind.get("empirical") is not None:
+        if not isinstance(ind.get("empirical"), dict):
+            blockers.append("independence.empirical must be an object with the per-unit counts")
+        else:
+            emp_stats = check_independence_empirical(c, ind, nu, no, unit, root, blockers, warns,
+                                                     notes)
+
     rep = c.get("stat_report")
     got = _z_of_report(rep) if isinstance(rep, dict) else None
     if got is None:
-        if isinstance(ind.get("compare"), dict):
+        if emp_stats is not None:
+            notes.append("independence: no z to invert on this claim, but the rows give the design "
+                         "effect directly (deff %.4f, rho_obs %.4f) -- that is a measurement, not a "
+                         "critical value" % (emp_stats["deff"], emp_stats["rho"]))
+        elif isinstance(ind.get("compare"), dict):
             notes.append("independence: no test statistic on this claim (%d obs in %d %s), so no "
                          "critical ICC from a z; the paired interval crossing in "
                          "independence.compare carries the sensitivity instead" % (no, nu, unit))
@@ -1072,6 +1304,9 @@ def check_independence(c, blockers, warns, notes):
 
     icc = ind.get("icc_assumed")
     if icc is None:
+        if emp_stats is not None and 0.0 <= emp_stats["rho"] < 1.0:
+            _report_rho_correction(z, emp_stats["rho"], mbar, alpha, rep, warns, notes,
+                                   tag="independence.empirical")
         return
     if not (_num(icc) and 0.0 <= icc < 1.0):
         blockers.append("independence.icc_assumed=%r outside [0,1)" % (icc,))
@@ -1089,6 +1324,18 @@ def check_independence(c, blockers, warns, notes):
         notes.append("icc_assumed=%.3f -> deff %.3f, z %s -> %.4f, p %s -> %.4g"
                      % (icc, deff, "%.4f" % z, z_adj,
                         ("%.4g" % p_rep) if _num(p_rep) else "n/a", p_adj))
+
+    if emp_stats is not None and 0.0 <= emp_stats["rho"] < 1.0:
+        robs = emp_stats["rho"]
+        if icc + EMP_RHO_TOL < robs:
+            warns.append("independence.icc_assumed=%.3f is below the measured rho_obs=%.4f on the "
+                         "same rows: the sensitivity understates the design effect, so the "
+                         "corrected p above is still the optimistic one -- either raise "
+                         "icc_assumed to the measured value or say why the assumption is preferred"
+                         % (icc, robs))
+        else:
+            notes.append("independence.icc_assumed=%.3f is not below the measured rho_obs=%.4f: "
+                         "the assumption is at least as conservative as the rows" % (icc, robs))
 
 
 # --------------------------------------- paired intervals under deff (SR13 / IC5)
@@ -1140,6 +1387,84 @@ def _deff_pair_rho(sides, gap):
         else:
             hi = mid
     return (lo + hi) / 2.0
+
+
+def _emp_pair_power(obj):
+    """The numbers IC11 needs from one side: pooled rate and its two standard errors."""
+    ind = obj.get("independence") or {}
+    if not isinstance(ind, dict):
+        return None
+    emp = ind.get("empirical") or {}
+    if not isinstance(emp, dict):
+        return None
+    try:
+        n = float(emp.get("n_obs", ind.get("n_obs")))
+        k = float(emp.get("k_total"))
+        se_cl = float(emp.get("se_cluster"))
+    except (TypeError, ValueError):
+        return None
+    if n <= 0 or not (0.0 <= k <= n) or se_cl < 0.0:
+        return None
+    p = k / n
+    se_srs = math.sqrt(p * (1.0 - p) / n) if 0.0 < p < 1.0 else 0.0
+    return {"p": p, "se_cl": se_cl, "se_srs": se_srs, "n": n, "k": k}
+
+
+def _check_caliber(c, other, cmp_spec, blockers, warns, notes):
+    """IC11: when the two sides have per-unit rows, the caliber must not be picked after the fact.
+
+    The same difference can be significant under i.i.d. and not significant cluster-robust. Both
+    numbers are correct; what is wrong is quoting whichever one supports the sentence. So the
+    ledger declares a caliber, and choosing i.i.d. on clustered data needs a stated reason.
+    """
+    a = _emp_pair_power(c)
+    b = _emp_pair_power(other)
+    cal = str(cmp_spec.get("caliber") or "").strip().lower()
+    if cal and cal not in CALIBERS:
+        blockers.append("independence.compare.caliber=%r must be one of %s"
+                        % (cal, ", ".join(CALIBERS)))
+        return
+    if a is None or b is None:
+        if cal:
+            notes.append("independence.compare.caliber=%s declared, but at least one side has no "
+                         "per-unit rows, so the two calibers cannot be put side by side" % cal)
+        return
+    alpha = 0.05
+    rep = c.get("stat_report") or {}
+    if _num(rep.get("alpha")):
+        alpha = float(rep["alpha"])
+    zc = _z_two_sided(alpha)
+    gap = abs(a["p"] - b["p"])
+    se_iid = math.sqrt(a["se_srs"] ** 2 + b["se_srs"] ** 2)
+    se_cl = math.sqrt(a["se_cl"] ** 2 + b["se_cl"] ** 2)
+    if se_iid <= 0.0 or se_cl <= 0.0:
+        return
+    z_iid, z_cl = gap / se_iid, gap / se_cl
+    sig_iid, sig_cl = z_iid >= zc, z_cl >= zc
+    base = ("independence.compare: the two sides differ by %.4f pp; i.i.d. gives z=%.4f (%s) while "
+            "the per-unit rows give cluster-robust z=%.4f (%s)"
+            % (gap * 100.0, z_iid, "significant" if sig_iid else "not significant",
+               z_cl, "significant" if sig_cl else "not significant"))
+    if sig_iid == sig_cl:
+        notes.append(base + ": both calibers agree, the choice does not change the answer")
+        return
+    if not cal:
+        blockers.append(base + ": the two calibers disagree, so quoting one without saying which "
+                       "is choosing the friendlier number -- declare "
+                       "independence.compare.caliber (iid / cluster_robust / both)")
+        return
+    why = str(cmp_spec.get("caliber_reason") or "").strip()
+    if cal == "iid":
+        if len(why) < 20:
+            blockers.append(base + ": caliber=iid keeps the significant reading on clustered data, "
+                           "so caliber_reason has to say what makes the clusters uninformative "
+                           "here (at least 20 characters)")
+            return
+        warns.append(base + ": reporting the i.i.d. caliber because %s" % why)
+    elif cal == "cluster_robust":
+        notes.append(base + ": reporting the cluster-robust caliber")
+    else:
+        notes.append(base + ": both calibers reported")
 
 
 def check_deff_pair(c, claims, blockers, warns, notes):
@@ -1206,6 +1531,7 @@ def check_deff_pair(c, claims, blockers, warns, notes):
 
     gap = abs(sides[0][1] - sides[1][1])
     reach0 = sides[0][2] + sides[1][2]
+    _check_caliber(c, other, cmp_, blockers, warns, notes)
     if gap <= reach0 + INDEP_TOL:
         warns.append("independence.compare: the quoted intervals already overlap (centres %.3f "
                      "and %.3f, half-widths %.3f and %.3f): non-overlap is not what made this "
@@ -1234,7 +1560,7 @@ def check_deff_pair(c, claims, blockers, warns, notes):
         notes.append(msg)
 
 
-def check_stat_report(c, blockers, warns, notes):
+def check_stat_report(c, blockers, warns, notes, root=None):
     """Arithmetic inside one reported statistical result.
 
     None of this judges whether a study is right. These are the places where the report
@@ -1381,7 +1707,7 @@ def check_stat_report(c, blockers, warns, notes):
                     warns.append("multiplicity.method=bonferroni without alpha_adjusted")
 
     check_threshold_test(c, blockers, warns, notes)
-    check_independence(c, blockers, warns, notes)
+    check_independence(c, blockers, warns, notes, root)
 
 
 def lint_docs(root):
@@ -1886,7 +2212,99 @@ def self_test():
     expect("S104 counts plus an unknown reason contradicts itself",
            b(ind({"unit": "x", "n_units": 57, "n_obs": 1942, "unknown_reason": "\u4e0d\u77e5\u9053"}, REP_Z5),
              "not both"))
-    expect("S28 assertion count >= 104", ok + len(fail) >= 104)
+    # ---- v0.4.13 empirical independence (IC6-IC11)
+    EMP_R4 = [{"n": 10, "k": 1}, {"n": 10, "k": 0}, {"n": 10, "k": 0}, {"n": 10, "k": 0}]
+    EMP_R5 = [{"n": 13, "k": 1}, {"n": 14, "k": 1}, {"n": 12, "k": 0}, {"n": 11, "k": 0},
+              {"n": 15, "k": 0}]
+    EMP_R2 = [{"n": 50, "k": 10}, {"n": 50, "k": 0}]
+    E_OK = {"n_units": 4, "n_obs": 40, "k_total": 1, "se_cluster": 0.025,
+            "deff": 1.0256, "rho_obs": 0.0028, "rows": EMP_R4}
+    E_NEG = {"n_units": 5, "n_obs": 65, "k_total": 2, "se_cluster": 0.0184289,
+             "deff": 0.7402, "rho_obs": -0.02165, "rows": EMP_R5}
+    E_BIG = {"n_units": 2, "n_obs": 100, "k_total": 10, "se_cluster": 0.1,
+             "deff": 11.1111, "rho_obs": 0.20635, "rows": EMP_R2}
+    IE4 = {"unit": "paper", "n_units": 4, "n_obs": 40, "empirical": E_OK}
+
+    def indr(ib, rep=None, root=None):
+        c = dict(Q_BASE)
+        c["independence"] = ib
+        c["stat_report"] = rep if rep is not None else REP_Z5
+        bl, wr, nt = [], [], []
+        check_independence(c, bl, wr, nt, root)
+        return bl, wr, nt
+
+    def no_rows(d, **kw):
+        out = {k: v for k, v in d.items() if k != "rows"}
+        out.update(kw)
+        return out
+
+    expect("S105 inline rows are recomputed, not trusted",
+           not b(indr(IE4), "") and n(indr(IE4), "measured from the rows"))
+    expect("S106 a declared se_cluster the rows do not give blocks",
+           b(indr({"unit": "paper", "n_units": 4, "n_obs": 40,
+                   "empirical": dict(E_OK, se_cluster=0.02)}), "empirical.se_cluster"))
+    expect("S107 a k_total that disagrees with the rows blocks",
+           b(indr({"unit": "paper", "n_units": 4, "n_obs": 40,
+                   "empirical": dict(E_OK, k_total=3)}), "empirical.k_total"))
+    expect("S108 fewer than ten units warns that rho is an indication",
+           w(indr(IE4), "only 4 paper"))
+    expect("S109 a source path not in the repo blocks",
+           b(indr({"unit": "paper", "n_units": 4, "n_obs": 40,
+                   "empirical": no_rows(E_OK, source="results/nope.json")}, root="."),
+             "does not exist"))
+    expect("S110 a source without a repo root blocks instead of passing",
+           b(indr({"unit": "paper", "n_units": 4, "n_obs": 40,
+                   "empirical": no_rows(E_OK, source="results/x.json")}), "no repo root"))
+    expect("S111 omitting rho_obs blocks: recomputing it is the point",
+           b(indr({"unit": "paper", "n_units": 4, "n_obs": 40,
+                   "empirical": {k: v for k, v in E_OK.items() if k != "rho_obs"}}),
+             "empirical.rho_obs missing"))
+    expect("S112 empirical rows and unknown_reason contradict each other",
+           b(indr({"unit": "paper", "unknown_reason": "证据只给总数，未说是否来自独立检查",
+                   "empirical": E_OK}), "either counted or unknown"))
+    expect("S113 negative within-unit correlation is reported, not clipped",
+           w(indr({"unit": "paper", "n_units": 5, "n_obs": 65, "empirical": E_NEG}),
+             "outside [0,1)"))
+    expect("S114 an icc_assumed below the measured rho warns as optimistic",
+           w(indr({"unit": "paper", "n_units": 2, "n_obs": 100, "empirical": E_BIG,
+                   "icc_assumed": 0.05}), "below the measured rho_obs"))
+
+    def pair_emp(cal=None, why=None):
+        A = {"id": "A", "kind": "quant_claim", "proportion": PA,
+             "stat_report": dict(REP_Z38),
+             "independence": {"unit": "paper", "n_units": 37, "n_obs": 487,
+                              "compare": {"claim_id": "B", "self_units": 37, "self_obs": 487,
+                                          "other_units": 20, "other_obs": 1455},
+                              "empirical": {"n_units": 37, "n_obs": 487, "k_total": 7,
+                                            "se_cluster": 0.007326, "deff": 1.8448,
+                                            "rho_obs": 0.0695}}}
+        B = {"id": "B", "kind": "quant_claim", "proportion": PB,
+             "independence": {"unit": "paper", "n_units": 20, "n_obs": 1455,
+                              "empirical": {"n_units": 20, "n_obs": 1455, "k_total": 81,
+                                            "se_cluster": 0.025758, "deff": 18.3622,
+                                            "rho_obs": 0.2420}}}
+        if cal:
+            A["independence"]["compare"]["caliber"] = cal
+        if why:
+            A["independence"]["compare"]["caliber_reason"] = why
+        bl, wr, nt = [], [], []
+        check_deff_pair(A, [A, B], bl, wr, nt)
+        return bl, wr, nt
+
+    expect("S115 two calibers that disagree without a declared caliber block",
+           b(pair_emp(), "calibers disagree"))
+    expect("S116 caliber=iid without a reason still blocks",
+           b(pair_emp("iid"), "caliber_reason"))
+    expect("S117 caliber=iid with a reason warns and keeps the number visible",
+           w(pair_emp("iid", "引用图按论文聚簇但每篇只贡献少量引用，簇效应可忽略"),
+             "reporting the i.i.d. caliber"))
+    expect("S118 caliber=cluster_robust is a note, not a blocker",
+           not b(pair_emp("cluster_robust"), "calibers disagree")
+           and n(pair_emp("cluster_robust"), "cluster-robust caliber"))
+    expect("S119 an unknown caliber is blocked by name",
+           b(pair_emp("bootstrap"), "must be one of"))
+
+    expect("S28 assertion count >= 135", ok + len(fail) >= 135)
 
     print("%s self-test: %d assertions, %d ok, %d failed" % (VERSION, ok + len(fail), ok, len(fail)))
     for f in fail:
@@ -1937,6 +2355,11 @@ def main():
         else:
             blockers, warns, notes = ["unknown kind: %s" % kind], [], []
         check_distribution(c, blockers, warns, notes)
+        # v0.4.13: a quant_claim can carry independence too (single-side rates do). Until now the
+        # block was only read on stat_test, so an empirical declaration there would have been a
+        # field nobody validated -- exactly the shape OBS-006 is about.
+        if kind != "stat_test" and isinstance(c.get("independence"), dict):
+            check_independence(c, blockers, warns, notes, args.repo)
         check_deff_pair(c, claims, blockers, warns, notes)
 
         status = "unsupported" if blockers else ("supported_with_warnings" if warns else "supported")
