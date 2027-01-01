@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.28",
+  "version": "v0.5.29",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -406,7 +406,7 @@
           "unreported_tests",
           "budget_price_date"
         ],
-        "tool_version": "v0.4.14",
+        "tool_version": "v0.4.15",
         "v0_5_checks": [
           "ci_contains_point_estimate",
           "ci_level_vs_alpha",
@@ -559,7 +559,23 @@
         ],
         "v0_13_doc": "docs/117-absent-source-date.md",
         "v0_13_note": "缺日期原先是无条件 warning，13 仓里与二十多条其他 warning 混在一起，读不出「漏写」与「证据确实没有日期」的区别。v0.4.14 给缺失提供声明通道 source_date_absent_reason（>=20 字符）：未声明即 blocker，声明即 note，声明且 can_be_quoted=true 另加 warn（可引用却说不清何时成立，属引用纪律）。日期与理由并存只 warn，不猜哪个真；kind=general 不受约束。门禁只查写了没有、写了多长，不查理由对不对——与 OBS-004 同一边界。",
-        "v0_13_first_real": "repo=leo-constellation-audit, claims=wanxing-total-38k / media-40k / media-53k, hits=3 条 quant_claim 无 source_date 且无 claim 级理由（仓级 unregistered_note 已写「建议作者补来源时点，此处不代为编造日期」），fix=三条各补 source_date_absent_reason 说明证据缺什么，不补日期, verdict_before=fail, verdict_after=pass_with_warnings（warning 由 3 条 source_date missing 变 2 条 can_be_quoted without date）"
+        "v0_13_first_real": "repo=leo-constellation-audit, claims=wanxing-total-38k / media-40k / media-53k, hits=3 条 quant_claim 无 source_date 且无 claim 级理由（仓级 unregistered_note 已写「建议作者补来源时点，此处不代为编造日期」），fix=三条各补 source_date_absent_reason 说明证据缺什么，不补日期, verdict_before=fail, verdict_after=pass_with_warnings（warning 由 3 条 source_date missing 变 2 条 can_be_quoted without date）",
+        "v0_14_checks": [
+          "evidence_target_exists",
+          "evidence_extra_target_exists",
+          "evidence_target_non_empty",
+          "claim_status_in_four_states"
+        ],
+        "v0_14_doc": "docs/118-evidence-targets.md",
+        "v0_14_note": "v0.4.15 把两条一直靠人守的纪律写进代码。EV1：evidence 与 evidence_extra 必须指向仓内存在的文件（或 http(s) URL）。此前 evidence 只校验「非空字符串」，evidence_extra 自 v0.4.13 加入后没有任何读者——一条指向不存在文件的 claim 可以走过全部检查，堆在它上面的算术再对也失去可证性。EV2：claim_status 声明时必须落在 accepted / provisional / unaccepted / revoked 内，四态纪律原先只写在协议索引里，代码里没有枚举，写 mostly 也能过（大小写不敏感，ACCEPTED 视为 accepted）。URL 形式只放行、不核验，与 OBS-004 同边界：存在性不等于内容支持结论。",
+        "v0_14_first_real": {
+          "verified_scope": "13 仓 59 条 claim 的 60 个证据目标（59 条 evidence + 1 条 evidence_extra）逐个对远端 main 文件树核验：缺失 0、大小写不符 0、树截断 0",
+          "hits": "真实台账零新增拦截，说明这 60 个目标此前由人工守着；新增能力在变异上验证，不在真实数据上制造拦截",
+          "regression": "13 仓 verdict 与 v0.4.14 逐仓一致（pass 5 / pass_with_warnings 8 / fail 0），改动只新增 note",
+          "probes": "P1 evidence 改 docs/NOT_THERE.md -> fail（v0.4.14 为 pass_with_warnings）；P2 evidence_extra 改不存在 -> fail（v0.4.14 为 pass_with_warnings）；P3 claim_status=mostly -> fail（v0.4.14 为 pass_with_warnings）；P5 evidence 改空白 -> fail（v0.4.14 为 pass_with_warnings）；P4 evidence 改 URL -> 两版均 pass_with_warnings；P6 删 evidence -> 两版均 fail（旧检查 missing: evidence 已拦，不记作新版效果）；P7 claim_status=ACCEPTED -> pass_with_warnings；P8 evidence=./docs/RESULTS.md -> pass_with_warnings",
+          "corpus_defect": "首次回归 12 仓全 fail，根因是离线语料 corpus/ 只存 claim_scan 需要的文件，缺 docs/RESULTS.md 等 14 个被 evidence 引用的文件；旧检查不查存在性所以从未暴露，加上存在性检查后不完整夹具全网打红。已按远端补齐这 14 个文件，回归输入也从 snap_v0527 快照换成远端 main 的实际台账。",
+          "verdict_change": "真实台账无变化；P1 / P2 / P3 / P5 四条变异在 v0.4.14 上均 pass_with_warnings、在 v0.4.15 上均 fail"
+        }
       },
       "implemented": true
     }
@@ -621,7 +637,7 @@
       "tools/repro_bounds.py",
       "tools/passk_interval.py"
     ],
-    "version": "v0.4.14"
+    "version": "v0.4.15"
   },
   "claim_kinds": {
     "agent_eval": "EVAL-005",
@@ -1086,6 +1102,18 @@
       "open_edge": "leo-constellation-audit 的 wanxing-total-38k 与 media-40k 仍 can_be_quoted=true 且无 source_date：可引用但说不清何时成立。门禁只 warn 不降级，因为改 can_be_quoted 是改结论。另：RESULTS.md 顶部「日期：2026-12-22」是复核日期，不是这三个数字的来源时点，不得挪用作 source_date。",
       "landed_version": "v0.4.14",
       "next_trigger": "出现 claim 级 source_date_absent_reason 与证据矛盾的实例——即 evidence 指向的文档里明明写着来源日期、claim 却登记为缺失（须给出仓/claim id/证据文件中的日期行号）——时，把理由与证据文本做交叉校验（例如要求理由中引用证据文件名与缺日期所在行），并同跑 13 仓全量回归；在此之前只做存在性与长度检查。"
+    },
+    {
+      "id": "OBS-013",
+      "status": "landed",
+      "title": "evidence 从不校验文件是否存在，补上这条检查时，不完整的离线语料把整批回归打成了假红",
+      "doc": "docs/118-evidence-targets.md",
+      "date": "2027-01-01",
+      "mechanism": "v0.4.15 之前 evidence 只被当作「必须是非空字符串」，全仓 grep 存在性检查只找到 independence.empirical.source 与 rows_path 两处，因此 evidence: docs/不存在.md 能走过每一道检查，堆在它上面的比例复算、区间复算、簇稳健标准误全部照常通过——算术正确与证据可证是两件事，缺了存在性这一环，前者支撑不了后者。evidence_extra 自 v0.4.13 加入后没有读者，claim_status 的四态纪律只写在协议索引里、代码里没有枚举，三者同型：写进台账但不校验。v0.4.15 补成 EV1 / EV2，并把 13 仓 59 条 claim 的 60 个目标逐个对远端文件树核验，缺失 0。核验过程中暴露第二个问题：corpus/ 只存 claim_scan 需要的文件，缺 14 个被 evidence 引用的文件，旧检查不查存在性所以从未暴露，加上存在性检查后 12 仓直接全 fail。",
+      "distinct_from": "与 OBS-004 同边界：存在性只证明文件在仓里，不证明内容支持该 claim；URL 形式只放行、不核验。与 OBS-006 / OBS-010 同型：写了但没人读的字段不构成约束，本轮把 evidence_extra 与 claim_status 从「无读者」变为「有拦截」。与 OBS-003 的 unregistered_note 不同：那条是「理由都对」不可查，本条是「文件在不在」可查。",
+      "open_edge": "真实台账零新增拦截，说明这 60 个目标此前靠人守、不是靠门禁守；新增能力只在变异上验证。corpus/ 已按远端补齐被引用的 14 个文件，但仍不是整仓镜像，将来任何新的文件类检查都要先确认夹具完整，否则会重复这次假红。证据文件的内容仍未被校验：文件在、内容与该 claim 无关，门禁看不出来。",
+      "landed_version": "v0.4.15",
+      "next_trigger": "出现 evidence 指向的文件确实存在、但文件内容与 claim 登记的数值不一致的实例（须给出仓 / claim id / 文件中的行号与两个数值）时，把 existence 升级为内容级交叉校验：至少要求 claim 的关键数值能在 evidence 文件里按行定位，并同跑 13 仓全量回归；在此之前只做存在性、非空与 URL 放行。"
     }
   ],
   "quant_claim_forms": {
