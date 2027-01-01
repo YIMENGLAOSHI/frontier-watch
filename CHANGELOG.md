@@ -1,3 +1,23 @@
+## 2027-01-01 — 协议索引 v0.5.29 ／ protocol_check v0.4.15：证据文件在不在，从人工纪律变成机器拦截
+
+> 协议索引 v0.5.28 → v0.5.29；`tools/protocol_check.py` v0.4.14 → v0.4.15。
+
+**这一版的来源是一次字段审计，不是一次失败。** 把 59 条 claim 出现的 32 个顶层字段逐个对照门禁代码，发现三个字段"写进台账、没人读"：`note`（23 条，自由说明，不校验合理）、`evidence_extra`（1 条，v0.4.13 自己加的，加进去后没有任何检查读过它）、`claim_status`（1 条，四态纪律写在协议索引里，代码里没有枚举）。
+
+**更要紧的是 `evidence` 本身。** grep 全部门禁代码，existence 类检查只有两处：`independence.empirical.source` 不存在警告、`rows_path` 不存在警告。`evidence` 只被当成"必须是非空字符串"。也就是说 `evidence: "docs/不存在.md"` 能走过每一道检查，而堆在它上面的比例复算、区间复算、簇稳健标准误全部照常通过。算术正确与证据可证是两件事；缺了存在性这一环，前者支撑不了后者。v0.5.25 那次窄口普查量到"evidence 路径不存在 0/57"，说明这条一直靠人守着，不是门禁守的。
+
+**改动。** EV1：`evidence` 与 `evidence_extra`（字符串或字符串数组）必须指向仓内存在的文件，或 `http(s)://` URL；空字符串与纯空白 → blocker，路径不存在 → blocker，URL → 放行不核验。EV2：`claim_status` 声明时必须落在 `accepted / provisional / unaccepted / revoked` 内，否则 blocker；比较时 `strip().lower()`，`ACCEPTED` 视为 `accepted`，不做大小写惩罚，但 `mostly` 这类第五态一律拦下——"基本成立"不是状态。自检 142 → 151 assertions。
+
+**先核验，再发布。** 上线前把 13 仓 59 条 claim 的 60 个证据目标（59 条 `evidence` + 1 条 `evidence_extra`）逐个对远端 `main` 文件树核验：缺失 0、大小写不符 0、文件树截断 0。这一步不能省——如果某个仓的路径大小写或相对路径有问题，那个仓的 CI 会直接红。
+
+**回归第一次全红，红在语料不在代码。** 首轮 13 仓回归：12 仓 `fail`，全部报 `evidence is not in the repository`；`hopto-audit` 是 `pass_with_warnings`（0 条 claim）。实测确认根因是 `corpus/medimaging-audit/docs/RESULTS.md` 不存在——`corpus/` 是给 `claim_scan` 准备的离线语料，只存扫描需要的文件，不是完整仓镜像。旧检查不查存在性，这个缺口从未暴露；加上存在性检查后，不完整的夹具立刻全网打红。处置：按远端补齐 14 个被 `evidence` 引用的文件，并把回归输入从 `snap_v0527` 快照换成远端 `main` 的实际台账，此后回归等价于"真实台账 × 真实文件树"。`corpus/` 仍不是整仓镜像，这条写进 `OBS-013.open_edge`。
+
+**回归。** 13 仓 verdict 与 v0.4.14 逐仓一致：`pass` 6、`pass_with_warnings` 7、`fail` 0，改动只新增 note，无 verdict 变化。真实台账零新增拦截——说明这 60 个目标此前靠人守，新版的价值是把人工纪律转成机器拦截，不是抓到了新问题。
+
+**变异，同一输入两版对跑。** P1 `evidence` → `docs/NOT_THERE.md`：v0.4.14 `pass_with_warnings` → v0.4.15 `fail`。P2 `evidence_extra` → 不存在：`pass_with_warnings` → `fail`。P3 `claim_status` → `mostly`：`pass_with_warnings` → `fail`。P5 `evidence` → 三个空格：`pass_with_warnings` → `fail`。这四条是新版真实生效的证据。P4 `evidence` → `https://…`：两版均 `pass_with_warnings`（URL 放行，符合设计）。P6 删掉 `evidence`：两版均 `fail`，旧检查 `missing: evidence` 已拦，**不记作新版效果**。P7 `ACCEPTED`、P8 `./docs/RESULTS.md`、P9 `revoked`：两版均 `pass_with_warnings`。
+
+**边界，不写成已解决。** 存在性只证明文件在仓里，不证明内容支持该 claim——文件在、内容与该 claim 无关，门禁看不出来，这与 `OBS-004`（自述字段只做一致性检查、不做真实性核验）同边界。URL 目标只放行不核验，是明确选择不是遗漏。回归夹具仍需人工把关。记 `OBS-013`，`next_trigger` 写死要求给出"文件存在但内容数值不一致"的仓 / claim id / 文件行号与两个数值。
+
 ## 2027-01-01 — 协议索引 v0.5.28 ／ protocol_check v0.4.14：缺日期可以，但要写在 claim 上
 
 > 协议索引 v0.5.27 → v0.5.28；`tools/protocol_check.py` v0.4.13 → v0.4.14。
