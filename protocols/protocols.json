@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.27",
+  "version": "v0.5.28",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -406,7 +406,7 @@
           "unreported_tests",
           "budget_price_date"
         ],
-        "tool_version": "v0.4.13",
+        "tool_version": "v0.4.14",
         "v0_5_checks": [
           "ci_contains_point_estimate",
           "ci_level_vs_alpha",
@@ -549,7 +549,17 @@
           "verdict_change": "laundering-random-vs-control-gap: i.i.d. z=-5.1135 p=3.16e-7 -> 分侧簇稳健 se_diff=0.026779 z=-1.5421 p=0.1230，不显著",
           "refuted": "原文第 22 行「对照集低估全领域程度」-> laundering-control-underestimates-refuted（unaccepted, can_be_quoted=false）",
           "unaffected": "两侧洗白率各自 ≥94%、上界 6.6%（过近似）、非泄露 ≥93% 不受影响"
-        }
+        },
+        "v0_13_checks": [
+          "quant_claim_absent_date_requires_reason",
+          "absent_date_reason_min_chars",
+          "date_and_absent_reason_conflict",
+          "citable_figure_without_date_warns",
+          "general_claims_exempt_from_date_presence"
+        ],
+        "v0_13_doc": "docs/117-absent-source-date.md",
+        "v0_13_note": "缺日期原先是无条件 warning，13 仓里与二十多条其他 warning 混在一起，读不出「漏写」与「证据确实没有日期」的区别。v0.4.14 给缺失提供声明通道 source_date_absent_reason（>=20 字符）：未声明即 blocker，声明即 note，声明且 can_be_quoted=true 另加 warn（可引用却说不清何时成立，属引用纪律）。日期与理由并存只 warn，不猜哪个真；kind=general 不受约束。门禁只查写了没有、写了多长，不查理由对不对——与 OBS-004 同一边界。",
+        "v0_13_first_real": "repo=leo-constellation-audit, claims=wanxing-total-38k / media-40k / media-53k, hits=3 条 quant_claim 无 source_date 且无 claim 级理由（仓级 unregistered_note 已写「建议作者补来源时点，此处不代为编造日期」），fix=三条各补 source_date_absent_reason 说明证据缺什么，不补日期, verdict_before=fail, verdict_after=pass_with_warnings（warning 由 3 条 source_date missing 变 2 条 can_be_quoted without date）"
       },
       "implemented": true
     }
@@ -611,7 +621,7 @@
       "tools/repro_bounds.py",
       "tools/passk_interval.py"
     ],
-    "version": "v0.4.13"
+    "version": "v0.4.14"
   },
   "claim_kinds": {
     "agent_eval": "EVAL-005",
@@ -1064,6 +1074,18 @@
       "mechanism": "门禁 cp_lower(n, alpha=0.05) 的 docstring 写明 'Clopper-Pearson one-sided lower bound when all n trials succeeded'，返回 alpha**(1.0/n)；k=n 时 proportion 复算 ci95 下界走的就是它。故 0.05**(1/n) 是单侧 95% 下界，等价双侧 90% 区间下界；双侧 95% 精确下界是 0.025**(1/n)。n=60：95.1297% vs 94.0371%（差 1.0927pp，medimaging cm1-j1b-class-acc 判据 ≥90%，两种口径都过，note 已注明「单侧」，故未暴露）；n=20：86.0892% vs 83.1567%（差 2.9325pp）。本轮新增 medimaging cm1-j2-eig-negative-control 时按双侧填 [83.16,100]，被门禁按单侧复算成 [86.089,100] 判 blocker 拦下——这是门禁第一次用算术把「字段名与口径不一致」显性化，不是算错，两次算术都对。",
       "distinct_from": "OBS-008 是同形数值属于另一个量；OBS-011 是同一个量被两种口径分别命名，字段名只表达了其中一种",
       "next_trigger": "出现第一条用 proportion.ci95 下界与阈值做显式比较、且单侧与双侧下界分处阈值两侧的真实 claim（须给出仓/claim id/阈值/两种口径数值）时，把 ci95 拆为 ci95_low_onesided / ci95_low_twosided 并新增 ci_sided 必填（one-sided/two-sided）按声明复算，同跑 13 仓全量回归；在此之前保留现状，但新登记 claim 的 note 必须写明用的是哪一种口径"
+    },
+    {
+      "id": "OBS-012",
+      "status": "landed",
+      "title": "缺日期原先只是无条件 warning，仓级说明不等于 claim 级声明",
+      "doc": "docs/117-absent-source-date.md",
+      "date": "2027-01-01",
+      "mechanism": "v0.4.13 的 check_quant 对无 source_date 只 append 一句 warning「a figure without a date cannot age」，13 仓实测命中 3 条，全在 leo-constellation-audit。该仓仓级 unregistered_note 已说明三条都缺日期并建议补、不代编，但字段不在 claim 上：只读单条 claim 的消费者看不到，「证据确实没有日期」与「作者漏写」在数据上不可区分。v0.4.14 增加 source_date_absent_reason（>=20 字符）作为缺失的声明通道，未声明即 blocker；同时校验日期与理由并存的矛盾，并对 can_be_quoted=true 的缺日期条目追加 warn。",
+      "distinct_from": "与 source_date_precision 不同：精度说的是「只到月/year」，本条说的是「完全没有」。与 OBS-004 同边界：门禁只查理由存在性与长度，不查理由是否正确。与 OBS-006 / OBS-010 同型：缺声明不拦是绕过口，本轮把它收窄到「可声明但不可沉默」。",
+      "open_edge": "leo-constellation-audit 的 wanxing-total-38k 与 media-40k 仍 can_be_quoted=true 且无 source_date：可引用但说不清何时成立。门禁只 warn 不降级，因为改 can_be_quoted 是改结论。另：RESULTS.md 顶部「日期：2026-12-22」是复核日期，不是这三个数字的来源时点，不得挪用作 source_date。",
+      "landed_version": "v0.4.14",
+      "next_trigger": "出现 claim 级 source_date_absent_reason 与证据矛盾的实例——即 evidence 指向的文档里明明写着来源日期、claim 却登记为缺失（须给出仓/claim id/证据文件中的日期行号）——时，把理由与证据文本做交叉校验（例如要求理由中引用证据文件名与缺日期所在行），并同跑 13 仓全量回归；在此之前只做存在性与长度检查。"
     }
   ],
   "quant_claim_forms": {
