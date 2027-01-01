@@ -43,6 +43,10 @@ assertions. v0.4.0 adds four checks that were previously only prose:
     a quant_claim may carry no date, but only if the claim itself says why (source_date_absent_reason,
     >= 20 chars). A repo-level note that explains the gap does not count as a claim-level declaration.
 
+14. evidence targets - v0.4.15 asks whether the cited file is in the repository at all:
+    evidence used to be checked only for being a non-empty string, and evidence_extra had no
+    reader. claim_status, when declared, must be one of the four states - there is no fifth.
+
     python tools/protocol_check.py --claims protocols/claims.json [--docs .] [--repo .] [--json]
 
 Exit codes: 0 all supported, 1 warnings only, 2 any unsupported claim, 3 usage error.
@@ -59,7 +63,7 @@ AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k",
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
 BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
 Z = 1.959963985
-VERSION = "v0.4.14"
+VERSION = "v0.4.15"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 ABSENT_REASON_MIN = 20       # absent date: the claim itself must say why, a repo note does not count
@@ -789,6 +793,68 @@ def check_threshold_test(c, blockers, warns, notes):
 
 DIST_CODES = ("D1", "D2", "D3", "D4", "D5", "D6")
 
+
+
+
+# --------------------------------------- evidence targets and claim status (v0.4.15)
+
+CLAIM_STATUSES = ("accepted", "provisional", "unaccepted", "revoked")
+
+
+def _target_ok(root, path):
+    """Return (ok, why) for one evidence target string."""
+    s = str(path).strip()
+    if not s:
+        return False, "empty"
+    if re.match(r"^https?://", s):
+        return True, "url"
+    if not root:
+        return True, "unchecked"
+    if not os.path.exists(os.path.join(root, s)):
+        return False, "missing"
+    return True, "present"
+
+
+def check_evidence_targets(c, root, blockers, warns, notes):
+    """EV1 evidence and evidence_extra must point at files that exist in the repository.
+
+    Until v0.4.15 the gate only asked whether `evidence` was a non-empty string. A path to a
+    file that is not in the repository passed every check, so everything stacked on top of it
+    was unfalsifiable. `evidence_extra` (added in v0.4.13) had no reader at all.
+    """
+    targets = []
+    ev = c.get("evidence")
+    if isinstance(ev, str):
+        targets.append(("evidence", ev))
+    extra = c.get("evidence_extra")
+    if extra is not None:
+        items = extra if isinstance(extra, list) else [extra]
+        for x in items:
+            targets.append(("evidence_extra", x))
+    for field, val in targets:
+        ok, why = _target_ok(root, val)
+        if ok:
+            if why == "present":
+                notes.append("%s=%r found in the repository" % (field, str(val)))
+            continue
+        if why == "empty":
+            blockers.append("%s must be a non-empty path or URL" % field)
+        elif why == "missing":
+            blockers.append("%s=%r is not in the repository: an evidence file nobody can open "
+                            "cannot support a claim" % (field, str(val)))
+
+
+def check_claim_meta(c, blockers, warns, notes):
+    """EV2 claim_status, when declared, must be one of the four states."""
+    st = c.get("claim_status")
+    if st is None:
+        return
+    s = str(st).strip().lower()
+    if s not in CLAIM_STATUSES:
+        blockers.append("claim_status=%r not in %s: there is no fifth state, a claim cannot be "
+                        "basically true" % (st, CLAIM_STATUSES))
+    else:
+        notes.append("claim_status=%s declared" % s)
 
 def check_distribution(c, blockers, warns, notes):
     """A level table is arithmetic: counts, ids, total and universe must agree.
@@ -2351,6 +2417,39 @@ def self_test():
 
     expect("S28 assertion count >= 135", ok + len(fail) >= 135)
 
+    import tempfile as _tf
+    def _ev(c, root):
+        _b, _w, _n = [], [], []
+        check_evidence_targets(c, root, _b, _w, _n)
+        return _b, _w, _n
+    def _st(c):
+        _b, _w, _n = [], [], []
+        check_claim_meta(c, _b, _w, _n)
+        return _b, _w, _n
+    with _tf.TemporaryDirectory() as _td:
+        open(os.path.join(_td, "docs_x.md"), "w", encoding="utf-8").write("x")
+        open(os.path.join(_td, "extra.md"), "w", encoding="utf-8").write("y")
+        _base = {"id": "e", "kind": "quant_claim", "evidence": "docs_x.md"}
+        expect("EV1a existing evidence is a note",
+               n(_ev(dict(_base), _td), "found in the repository")
+               and not b(_ev(dict(_base), _td), "not in the repository"))
+        expect("EV1b missing evidence blocks",
+               b(_ev(dict(_base, evidence="docs_missing.md"), _td), "not in the repository"))
+        expect("EV1c evidence URL is not a file check",
+               not b(_ev(dict(_base, evidence="https://example.org/x"), _td), "not in the repository"))
+        expect("EV1d empty evidence blocks",
+               b(_ev(dict(_base, evidence="  "), _td), "non-empty path or URL"))
+        expect("EV1e evidence_extra missing blocks",
+               b(_ev(dict(_base, evidence_extra=["extra.md", "gone.md"]), _td), "not in the repository"))
+        expect("EV1f no repo root means no check",
+               not b(_ev(dict(_base, evidence="whatever.md"), None), "not in the repository"))
+    expect("EV2a unknown claim_status blocks",
+           b(_st({"id": "s", "claim_status": "mostly"}), "no fifth state"))
+    expect("EV2b unaccepted is a state",
+           not b(_st({"id": "s", "claim_status": "unaccepted"}), "claim_status")
+           and n(_st({"id": "s", "claim_status": "unaccepted"}), "declared"))
+    expect("EV2c absent claim_status is silent",
+           _st({"id": "s"}) == ([], [], []))
     print("%s self-test: %d assertions, %d ok, %d failed" % (VERSION, ok + len(fail), ok, len(fail)))
     for f in fail:
         print("  [XX] " + f)
@@ -2400,6 +2499,8 @@ def main():
         else:
             blockers, warns, notes = ["unknown kind: %s" % kind], [], []
         check_distribution(c, blockers, warns, notes)
+        check_evidence_targets(c, args.repo, blockers, warns, notes)
+        check_claim_meta(c, blockers, warns, notes)
         # v0.4.13: a quant_claim can carry independence too (single-side rates do). Until now the
         # block was only read on stat_test, so an empirical declaration there would have been a
         # field nobody validated -- exactly the shape OBS-006 is about.
