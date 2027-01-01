@@ -39,6 +39,10 @@ assertions. v0.4.0 adds four checks that were previously only prose:
      "not significant" under cluster-robust, the ledger may not simply quote the friendlier one --
      independence.compare.caliber has to say which one is being reported, and why if it is i.i.d.
 
+13. absent source date - v0.4.14 stops treating a missing date as background noise:
+    a quant_claim may carry no date, but only if the claim itself says why (source_date_absent_reason,
+    >= 20 chars). A repo-level note that explains the gap does not count as a claim-level declaration.
+
     python tools/protocol_check.py --claims protocols/claims.json [--docs .] [--repo .] [--json]
 
 Exit codes: 0 all supported, 1 warnings only, 2 any unsupported claim, 3 usage error.
@@ -55,9 +59,10 @@ AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k",
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
 BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
 Z = 1.959963985
-VERSION = "v0.4.13"
+VERSION = "v0.4.14"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
+ABSENT_REASON_MIN = 20       # absent date: the claim itself must say why, a repo note does not count
 FORM_ENDPOINTS = {"range": ("lower", "upper"), "pair": ("from", "to")}
 DELTA_FORMULAS = {
     "(from-to)/from": lambda f, z: (f - z) / f * 100.0,
@@ -275,8 +280,26 @@ def check_quant(c, root):
 
     sd, prec = c.get("source_date"), c.get("source_date_precision")
     prec = None if prec is None else str(prec).strip().lower()
+    _absent = str(c.get("source_date_absent_reason") or "").strip()
+    if sd and _absent:
+        warns.append("source_date=%r present together with source_date_absent_reason: the claim says "
+                     "both that it has a date and that it has none" % (sd,))
     if not sd:
-        warns.append("source_date missing: a figure without a date cannot age")
+        if c.get("kind") == "general":
+            warns.append("source_date missing: a figure without a date cannot age")
+        elif len(_absent) >= ABSENT_REASON_MIN:
+            notes.append("source_date absent, reason declared (%d chars): the figure cannot be aged "
+                         "or compared across time until a date is found" % len(_absent))
+            if c.get("can_be_quoted") is True:
+                warns.append("can_be_quoted=true with no source_date: the claim may be quoted but "
+                             "the quotation cannot say when the figure held; cite the reason or "
+                             "downgrade can_be_quoted until a date exists")
+        else:
+            blockers.append("quant_claim without source_date and without source_date_absent_reason "
+                            "(>= %d chars): a number needs a date to age; if the evidence carries no "
+                            "date, say on the claim what the evidence does give and why no date "
+                            "exists, a repo-level note is not a claim-level declaration"
+                            % ABSENT_REASON_MIN)
     else:
         sds = str(sd).strip()
         if re.match(r"^\d{4}-\d{2}-\d{2}$", sds):
@@ -1759,6 +1782,10 @@ def lint_docs(root):
     return hits
 
 
+ABSENT_REASON_SAMPLE = ("the evidence dates only the audit run, the components it combines carry no "
+                       "source date of their own")
+
+
 Q_BASE = {"id": "q-base", "kind": "quant_claim", "evidence": "docs/x.md", "value": 1.0,
           "unit": "x", "reconciled": True, "deviation_pct": 1.0, "tolerance_pct": 5.0,
           "can_be_quoted": False, "source_date": "2026-12-01"}
@@ -1822,7 +1849,25 @@ def self_test():
     expect("S8 year declared with note is a note",
            n(_s8, "year precision") and not w(_s8, "source_date") and not b(_s8, "source_date"))
     expect("S9 non-ISO date warns", w(q(source_date="2026/12/01"), "not ISO"))
-    expect("S10 missing date warns", w(q(source_date=_DROP), "source_date missing"))
+    expect("S10 missing date blocks a quant claim (v0.4.14)",
+           b(q(source_date=_DROP), "without source_date_absent_reason"))
+    _s121 = q(source_date=_DROP, source_date_absent_reason=ABSENT_REASON_SAMPLE)
+    expect("S121 absent date with a declared reason is a note",
+           n(_s121, "reason declared") and not b(_s121, "source_date_absent_reason")
+           and not w(_s121, "source_date missing"))
+    expect("S122 short absent reason still blocks",
+           b(q(source_date=_DROP, source_date_absent_reason="no date"), "without source_date_absent_reason"))
+    expect("S123 blank absent reason blocks",
+           b(q(source_date=_DROP, source_date_absent_reason="   "), "without source_date_absent_reason"))
+    expect("S124 general claim without date still only warns",
+           w(q(kind="general", source_date=_DROP), "source_date missing"))
+    _s126 = q(source_date=_DROP, can_be_quoted=True,
+              source_date_absent_reason=ABSENT_REASON_SAMPLE)
+    expect("S126 citable figure without a date warns",
+           w(_s126, "cannot say when the figure held") and not b(_s126, "source_date_absent_reason"))
+    expect("S125 date plus absent reason warns",
+           w(q(source_date="2026-12-01", source_date_absent_reason=ABSENT_REASON_SAMPLE),
+             "together with source_date_absent_reason"))
     expect("S11 unknown precision enum blocked",
            b(q(source_date="2026-12", source_date_precision="week"), "not in"))
     expect("S12 explicit day precision is silent",
