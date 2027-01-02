@@ -1,5 +1,5 @@
 {
- "version": "v0.5.43",
+ "version": "v0.5.44",
  "generated": "2026-12-26",
  "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
  "protocols": [
@@ -1556,7 +1556,34 @@
    "variation": "首版把触发条件写成「撤回态 或 `can_be_quoted=false`」，13 仓回归命中 19 条/8 仓，并把 `surgical-robot-audit`、`minilidar-supply-audit`、`eda-coverage-audit` 从 `pass` 翻成 `pass_with_warnings`——全部来自 17 条「仅不可引用」的 claim，那些是引用纪律而非撤回。收窄到撤回态后命中 1 条/1 仓。该错误在发布前由全量回归暴露，未进 CHANGELOG 成为既成事实。",
    "regression": "13 仓快照离线对照 v0.4.19 与 v0.4.20：差异 1/13，仅 `materials-ria-audit` 告警 4 → 5，verdict 仍 `pass_with_warnings`；`n_claims`、`doc_lint` 无变化，故 `protocols/verdict-baseline.json` 不需更新，差分应为 `no drift`。自测 178 → 184 条断言（`EV6a`–`EV6f`）离线通过。",
    "open_edge": "只覆盖 `claim_status` 声明的撤回；台账 `note` 写「此结论已否」但未声明状态的情形看不见（当前 0 例）。仅在证据文件内做 id 字符串匹配，用自然语言写「已撤回」而不写 id 会被判未标记（宁误报不猜语义）。17 条 `can_be_quoted=false` 不检查。",
-   "next_trigger": "出现「某条撤回态 claim 的证据文件被外部引用、且引用方引用的正是被否的那句话」的具体实例，才把 EV6 从 warning 升级为 blocker，并要求撤回标记同时写入 `quote_scope` 之外的正文段落。在此之前，处置方式是改原文加标记使告警自然消失，不得关检查或降级。"
+   "next_trigger": "出现「某条撤回态 claim 的证据文件被外部引用、且引用方引用的正是被否的那句话」的具体实例，才把 EV6 从 warning 升级为 blocker，并要求撤回标记同时写入 `quote_scope` 之外的正文段落。在此之前，处置方式是改原文加标记使告警自然消失，不得关检查或降级。",
+   "ci_evidence": {
+    "toolkit_sha": "504a8ae2d0",
+    "runs": 13,
+    "readable": 13,
+    "n_claims": 59,
+    "verdict": {
+     "pass": 5,
+     "pass_with_warnings": 8,
+     "fail": 0
+    },
+    "doc_lint": 1,
+    "warnings_total": 17,
+    "ev6_hits": 1,
+    "baseline_diff_exit": 0,
+    "baseline_notices": [
+     "tool_version v0.4.19 -> v0.4.20",
+     "toolkit_sha -> 504a8ae2d0"
+    ],
+    "note": "leo-constellation-audit 首次 artifact 列举失败（list_-1，网络），重读成功；不静默跳过。"
+   },
+   "source_fix": {
+    "file": "results/RETRACTION_LAUNDERING_STUDY.md",
+    "commit": "42fc5a20c7",
+    "bytes": "5484 -> 5881",
+    "what": "第 22 行原文保留（当时解读的记录），其下加撤回标记：点名 claim id、claim_status: unaccepted、簇稳健 se_diff/z/p、指向 results/CLUSTER_ROBUST.md",
+    "after": "run 53289854503 success：EV6 由 warning 变 note，该仓告警 5 -> 4，verdict 仍 pass_with_warnings，n_claims 6、doc_lint 0 未变，基线差分无 drift"
+   }
   }
  ],
  "quant_claim_forms": {
