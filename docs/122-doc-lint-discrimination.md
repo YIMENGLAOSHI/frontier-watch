@@ -78,3 +78,29 @@
 - 不承诺剩余七词有判别力。它们零命中，是无对象可判，不是判得准。等真命中再说。
 - 不承诺排除规则覆盖了所有误报形态。四类是按这 8 条的真实成因归纳的，第九条若成因不同仍会误报。
 - 不承诺「给了来源」等于「来源成立」。第 3、4 类只看来源写没写，不看指向的东西存不存在。这条写进 `next_trigger`。
+
+## 7. 13 仓 CI 实测（v0.4.17）
+
+13 仓全部 `workflow_dispatch`，`toolkit-sha.txt` 一致指向 `95a1405416`，从 `protocol-gate-result` 直读：
+
+| 仓 | verdict | n_claims | exit | run | doc_lint |
+| --- | --- | --- | --- | --- | --- |
+| `surgical-robot-audit` | `pass` | 2 | 0 | 53262619838 | 0 |
+| `solid-state-audit` | `pass_with_warnings` | 11 | 1 | 53262623311 | 1 |
+| `semi-equip-audit` | `pass_with_warnings` | 1 | 1 | 53262666850 | 0 |
+| `seam-audit` | `pass` | 3 | 0 | 53262669742 | 0 |
+| `minilidar-supply-audit` | `pass` | 4 | 0 | 53262672857 | 0 |
+| `medimaging-audit` | `pass_with_warnings` | 9 | 1 | 53262687181 | 0 |
+| `materials-ria-audit` | `pass_with_warnings` | 6 | 1 | 53262690341 | 0 |
+| `leo-constellation-audit` | `pass_with_warnings` | 4 | 1 | 53262693324 | 0 |
+| `hopto-audit` | `pass_with_warnings` | 0 | 1 | 53262696641 | 0 |
+| `evtol-cost-audit` | `pass` | 3 | 0 | 53262699864 | 0 |
+| `eda-coverage-audit` | `pass` | 2 | 0 | 53262708907 | 0 |
+| `cavegs-audit` | `pass_with_warnings` | 5 | 1 | 53262712296 | 0 |
+| `ai-compute-audit` | `pass_with_warnings` | 9 | 1 | 53262715263 | 0 |
+
+合计 claim 59 条，`pass` 5 仓、`pass_with_warnings` 8 仓、`fail` 0 仓，`doc_lint` 合计 **8 → 1**。
+
+逐仓 verdict 与 v0.4.16 完全一致（13/13），变化只在 `doc_lint` 计数：`medimaging-audit` 2 → 0、`materials-ria-audit` 2 → 0、`hopto-audit` 3 → 0、`solid-state-audit` 1 → 1。四个仓的 verdict 本来就不是由 `doc_lint` 单独决定的——`medimaging-audit` 与 `materials-ria-audit` 的 `pass_with_warnings` 另有 claim 级告警，`hopto-audit` 另有 EV3.5 的 ledger 警告——所以消掉这 7 条假警不影响任何一仓的判定，只影响维护者是否还愿意看 `doc_lint`。
+
+`frontier-watch` 自身 `selftest` 在四次推送后各跑一次，全部 success（`a4cf6c3f99`、`78f81fbb1b`、`31ab63e7b9`、`95a1405416`）。
