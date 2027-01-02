@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.33",
+  "version": "v0.5.34",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -670,7 +670,109 @@
       "why": "job 日志多次 403，此前只能写 run/job/step 级 success；exit 1 被转成 exit 0 后 CI 绿区分不了 pass 与 pass_with_warnings。改由 --json 把完整结果落盘并 upload-artifact，verdict 与 toolkit HEAD 变成可核对的字段。",
       "rollout": "13 仓 protocols.yml 全部改造并逐字节回读 MATCH（2302 B，CRLF 0）；门禁判定逻辑与 exit 1 -> 0 的转换未改。"
     },
-    "evidence_level": "claim-level verdict read back from the protocol-gate-result artifact"
+    "evidence_level": "claim-level verdict read back from the protocol-gate-result artifact",
+    "verdict_snapshot": {
+      "tool_version": "v0.4.16",
+      "toolkit_sha": "569eed65c3",
+      "source": "protocols.yml -> gate-out/protocol-gate.json artifact protocol-gate-result",
+      "total_claims": 59,
+      "pass": 5,
+      "pass_with_warnings": 8,
+      "fail": 0,
+      "repos": {
+        "surgical-robot-audit": {
+          "verdict": "pass",
+          "n_claims": 2,
+          "exit_code": "0",
+          "run": 53255054184,
+          "doc_lint": 0
+        },
+        "solid-state-audit": {
+          "verdict": "pass_with_warnings",
+          "n_claims": 11,
+          "exit_code": "1",
+          "run": 53255061453,
+          "doc_lint": 1
+        },
+        "semi-equip-audit": {
+          "verdict": "pass_with_warnings",
+          "n_claims": 1,
+          "exit_code": "1",
+          "run": 53255107653,
+          "doc_lint": 0
+        },
+        "seam-audit": {
+          "verdict": "pass",
+          "n_claims": 3,
+          "exit_code": "0",
+          "run": 53255115345,
+          "doc_lint": 0
+        },
+        "minilidar-supply-audit": {
+          "verdict": "pass",
+          "n_claims": 4,
+          "exit_code": "0",
+          "run": 53255122362,
+          "doc_lint": 0
+        },
+        "medimaging-audit": {
+          "verdict": "pass_with_warnings",
+          "n_claims": 9,
+          "exit_code": "1",
+          "run": 53255129556,
+          "doc_lint": 2
+        },
+        "materials-ria-audit": {
+          "verdict": "pass_with_warnings",
+          "n_claims": 6,
+          "exit_code": "1",
+          "run": 53255214455,
+          "doc_lint": 2
+        },
+        "leo-constellation-audit": {
+          "verdict": "pass_with_warnings",
+          "n_claims": 4,
+          "exit_code": "1",
+          "run": 53255222244,
+          "doc_lint": 0
+        },
+        "hopto-audit": {
+          "verdict": "pass_with_warnings",
+          "n_claims": 0,
+          "exit_code": "1",
+          "run": 53255271707,
+          "doc_lint": 3
+        },
+        "evtol-cost-audit": {
+          "verdict": "pass",
+          "n_claims": 3,
+          "exit_code": "0",
+          "run": 53255279078,
+          "doc_lint": 0
+        },
+        "eda-coverage-audit": {
+          "verdict": "pass",
+          "n_claims": 2,
+          "exit_code": "0",
+          "run": 53255286116,
+          "doc_lint": 0
+        },
+        "cavegs-audit": {
+          "verdict": "pass_with_warnings",
+          "n_claims": 5,
+          "exit_code": "1",
+          "run": 53255329898,
+          "doc_lint": 0
+        },
+        "ai-compute-audit": {
+          "verdict": "pass_with_warnings",
+          "n_claims": 9,
+          "exit_code": "1",
+          "run": 53255336811,
+          "doc_lint": 0
+        }
+      }
+    }
   },
   "claim_kinds": {
     "agent_eval": "EVAL-005",
