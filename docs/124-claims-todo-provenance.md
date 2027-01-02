@@ -114,6 +114,30 @@ EV5 双向实测：
 
 重生成是否丢东西，逐位置核对过：旧清单的 11 条移除行全部仍在新清单中，消失 0 条；`claims.json` 未做任何改动——台账写的是结论，清单写的是候选，重扫清单不改变任何一条已登记 claim 的依据。
 
+## 13 仓 CI 实测（v0.4.19）
+
+13 仓 `workflow_dispatch` 全部完成，`toolkit-sha.txt` 13/13 指向 `4c4179cb48`，从 `protocol-gate-result` artifact 直读：
+
+| 仓 | verdict | n_claims | exit | doc_lint | claims_todo | lag |
+| --- | --- | --- | --- | --- | --- | --- |
+| surgical-robot-audit | `pass` | 2 | 0 | 0 | v0.8.3，静默 | true |
+| solid-state-audit | `pass_with_warnings` | 11 | 1 | 1 | v0.8.3，静默 | true |
+| semi-equip-audit | `pass_with_warnings` | 1 | 1 | 0 | v0.8.3，静默 | true |
+| seam-audit | `pass` | 3 | 0 | 0 | v0.8.3，静默 | true |
+| minilidar-supply-audit | `pass` | 4 | 0 | 0 | v0.8.3，静默 | true |
+| medimaging-audit | `pass_with_warnings` | 9 | 1 | 0 | v0.8.3，静默 | true |
+| materials-ria-audit | `pass_with_warnings` | 6 | 1 | 0 | v0.8.3，静默 | true |
+| leo-constellation-audit | `pass_with_warnings` | 4 | 1 | 0 | v0.8.3，静默 | true |
+| hopto-audit | `pass_with_warnings` | 0 | 1 | 0 | v0.8.3，静默 | true |
+| evtol-cost-audit | `pass` | 3 | 0 | 0 | v0.8.3，静默 | true |
+| eda-coverage-audit | `pass` | 2 | 0 | 0 | v0.8.3，静默 | true |
+| cavegs-audit | `pass_with_warnings` | 5 | 1 | 0 | v0.8.3，静默 | true |
+| ai-compute-audit | `pass_with_warnings` | 9 | 1 | 0 | v0.8.3，静默 | true |
+
+合计 59 claim、`pass` 5 / `pass_with_warnings` 8 / `fail` 0，`doc_lint` 1（仍为 `solid-state-audit/PROTOCOLS.md:50`），逐仓 verdict 与 v0.4.18 一致 13/13。`claims_todo` 13/13 抓到 v0.8.3、`stale` 全为 false、note 全为 0；新产出 blocker 0，warning 仍只有 `hopto-audit` 那条 EV3 既有的空台账提示。
+
+这是 EV5 该有的结果：它只在清单过期时出声，清单重生成之后一句不说。也说明这条检查当前对 verdict 的贡献是 0——它的价值在下一次扫描规则变更之后，而不是今天。
+
 ## 边界
 
 - 清单的版本戳证明「用哪一版扫的」，不证明「扫全了」。扫描器仍有识别不到的表述形态，戳只能保证下一次规则变化时，读者能看出清单是否过期。
