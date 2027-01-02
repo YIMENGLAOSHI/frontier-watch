@@ -71,6 +71,7 @@ currency-plus-magnitude lines. Detail in frontier-watch docs/104-numeric-signal-
 """
 import argparse
 import csv
+import datetime
 import io
 import json
 import os
@@ -125,10 +126,18 @@ COMPARE = re.compile(r"提升|提高|降低|下降|优于|超过|快了|缩短|�
 AGENT = re.compile(r"pass@k|pass\^k|pass_pow|准确率|召回|F1|AUROC|成功率|通过率|得分", re.I)
 SAMPLE = re.compile(r"\bn\s*=\s*\d+|\d+\s*(?:个|道|条|例)(?:任务|题|样本|测试)")
 
+# Bumped whenever the candidate rules change: a todo list that does not say which
+# rules produced it cannot be told apart from one produced by older, narrower rules.
+VERSION = "v0.8.3"
+
 TMPL = """# claims 待登记清单（自动扫描，非结论）
 
-本文件由 `frontier-watch/tools/claim_scan.py` 生成。
+本文件由 `frontier-watch/tools/claim_scan.py` **__SV__** 生成，扫描日 __SD__。
+本次参数：`__SC__`
 **它不是结论，也不判定真伪**——只是把带数字的表述摆出来，让作者决定哪些要登记。
+
+> 版本行的用途：扫描规则变更会改变候选集合（v0.8.2 补量级信号时 13 仓 131 → 160）。
+> 清单若由旧版生成，它列出的候选就不完整，而**未列出的数字无法被审阅**。
 
 ## 为什么要有这一步
 
@@ -518,6 +527,10 @@ def scan_remote(repo, max_files=14, max_tables=20):
 
 
 def render(res):
+    sc = res.get("scanner") or {}
+    sv = sc.get("version") or VERSION
+    sd = sc.get("date") or datetime.date.today().isoformat()
+    scmd = sc.get("cmd") or "(not recorded)"
     cands = res["candidates"]
     failures = res.get("failures") or []
     n_tables = res.get("n_tables", 0)
@@ -548,6 +561,7 @@ def render(res):
     return (TMPL.replace("__NF__", str(res["n_files"])).replace("__NT__", str(n_tables))
              .replace("__NC__", str(len(cands))).replace("__NMD__", str(n_md))
             .replace("__NTB__", str(n_tb))
+            .replace("__SV__", sv).replace("__SD__", sd).replace("__SC__", scmd)
             .replace("__TABLE__", table).replace("__STATUS__", warn + status))
 
 
@@ -669,6 +683,17 @@ def self_test():
     check("本地扫描无失败", not r.get("failures"), str(r.get("failures")))
     check("本地 exists 标记为真", all(c.get("exists") for c in r["candidates"]))
 
+    # --- 10. render: the list must name the rules that produced it
+    _o = render({"repo": "r", "n_files": 1, "n_tables": 0, "candidates": []})
+    check("render names the scanner version", VERSION in _o, _o[:200])
+    check("render names the scan date", datetime.date.today().isoformat() in _o, _o[:200])
+    check("render leaves no version placeholder behind",
+          "__SV__" not in _o and "__SD__" not in _o and "__SC__" not in _o, _o[:200])
+    _o2 = render({"repo": "r", "n_files": 1, "n_tables": 0, "candidates": [],
+                  "scanner": {"version": "v0.0.1", "date": "2020-01-01", "cmd": "--old"}})
+    check("render echoes a supplied scanner stamp", "v0.0.1" in _o2 and "2020-01-01" in _o2,
+          _o2[:200])
+
     print("\n%d assertions, %d failed" % (passed[0] + len(fails), len(fails)))
     if fails:
         print("FAILED: %s" % ", ".join(fails))
@@ -689,6 +714,7 @@ def main():
     ap.add_argument("--out", help="write combined Markdown here")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--version", action="version", version=VERSION)
     args = ap.parse_args()
     if args.self_test:
         return self_test()
@@ -709,6 +735,12 @@ def main():
         sys.stderr.write("nothing scanned\n")
         return 3
 
+    _sc = {"version": VERSION, "date": datetime.date.today().isoformat(),
+           "cmd": "max_files=%d, max_tables=%d, schema=%s"
+                  % (args.max_files, args.max_tables, "on" if USE_SCHEMA else "off")}
+    for res in results:
+        res["scanner"] = _sc
+
     if args.json:
         print(json.dumps(results, ensure_ascii=False, indent=2))
     else:
@@ -722,7 +754,7 @@ def main():
     if args.out:
         body = render(results[0]) if len(results) == 1 else "\n\n---\n\n".join(render(r) for r in results)
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-        open(args.out, "w", encoding="utf-8").write(body)
+        open(args.out, "w", encoding="utf-8", newline="\n").write(body)
         print("\nwrote " + args.out)
     return 0
 
