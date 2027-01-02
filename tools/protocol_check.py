@@ -47,6 +47,14 @@ assertions. v0.4.0 adds four checks that were previously only prose:
     evidence used to be checked only for being a non-empty string, and evidence_extra had no
     reader. claim_status, when declared, must be one of the four states - there is no fifth.
 
+15. withdrawal reaches the document - v0.4.20 asks where a withdrawal is written. A claim marked
+    unaccepted/revoked is a statement that must not be repeated; the ledger holding that mark is
+    not the page anyone reads, the evidence file is. If that file never names the claim, the
+    retracted sentence stands as written and the withdrawal exists only for machines. Scope was
+    measured first: of 59 registered claims exactly one is retracted, while 18 carry
+    can_be_quoted=false and 17 of those are quoting limits on claims nobody withdrew -- so the
+    check reads the state, not the quoting flag.
+
     python tools/protocol_check.py --claims protocols/claims.json [--docs .] [--repo .] [--json]
 
 Exit codes: 0 all supported, 1 warnings only, 2 any unsupported claim, 3 usage error.
@@ -90,7 +98,7 @@ def _in_span(line, word):
             return True
     return False
 Z = 1.959963985
-VERSION = "v0.4.19"
+VERSION = "v0.4.20"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 ABSENT_REASON_MIN = 20       # absent date: the claim itself must say why, a repo note does not count
@@ -869,6 +877,40 @@ def check_evidence_targets(c, root, blockers, warns, notes):
         elif why == "missing":
             blockers.append("%s=%r is not in the repository: an evidence file nobody can open "
                             "cannot support a claim" % (field, str(val)))
+
+
+RETRACTED_STATES = ("unaccepted", "revoked")
+
+
+def check_retraction_marked(c, root, blockers, warns, notes):
+    """EV6 a claim that must not be quoted has to say so where its evidence is read.
+
+    Scope is claim_status=unaccepted/revoked, deliberately not can_be_quoted=false. Measured
+    first: of 59 registered claims, 18 are unquotable but only 1 is retracted, and 17 of those
+    18 are quoting limits on claims nobody has withdrawn. Requiring an id marker for the 17
+    would demand a convention the repos never agreed to, and the first draft that did so flipped
+    three repos from pass to pass_with_warnings on that alone.
+    """
+    state = str(c.get("claim_status") or "").strip().lower()
+    if state not in RETRACTED_STATES:
+        return
+    ev = c.get("evidence")
+    if not isinstance(ev, str) or "://" in ev or not root:
+        return
+    path = os.path.join(root, ev.replace("/", os.sep))
+    if not os.path.isfile(path):
+        return
+    try:
+        text = open(path, encoding="utf-8", errors="replace").read()
+    except OSError:
+        notes.append("evidence=%r could not be read for a withdrawal mark" % ev)
+        return
+    cid = str(c.get("id") or "")
+    if cid and cid in text:
+        notes.append("%s is marked in %s, where a reader will see it" % (state, ev))
+        return
+    warns.append("%s but %s never names %r: the sentence a reader sees still stands, and the "
+                 "withdrawal exists only in the ledger" % (state, ev, cid))
 
 
 def check_claim_meta(c, blockers, warns, notes):
@@ -2486,6 +2528,31 @@ def self_test():
            and n(_st({"id": "s", "claim_status": "unaccepted"}), "declared"))
     expect("EV2c absent claim_status is silent",
            _st({"id": "s"}) == ([], [], []))
+
+    def _rm(c, root):
+        _b, _w, _n = [], [], []
+        check_retraction_marked(c, root, _b, _w, _n)
+        return _b, _w, _n
+    with _tf.TemporaryDirectory() as _td6:
+        open(os.path.join(_td6, "doc.md"), "w", encoding="utf-8").write("nothing to see\n")
+        open(os.path.join(_td6, "marked.md"), "w", encoding="utf-8").write(
+            "> 本条不成立，见 `r-1`\n")
+        expect("EV6a an unaccepted claim its evidence never names warns",
+               w(_rm({"id": "r-1", "claim_status": "unaccepted", "evidence": "doc.md"}, _td6),
+                 "the sentence a reader sees still stands"))
+        expect("EV6b the same claim marked in the evidence is a note",
+               n(_rm({"id": "r-1", "claim_status": "unaccepted", "evidence": "marked.md"}, _td6),
+                 "where a reader will see it")
+               and not w(_rm({"id": "r-1", "claim_status": "unaccepted", "evidence": "marked.md"}, _td6),
+                         "still stands"))
+        expect("EV6c can_be_quoted=false without a retracted state is silent",
+               _rm({"id": "r-2", "can_be_quoted": False, "evidence": "doc.md"}, _td6) == ([], [], []))
+        expect("EV6d no state and no false is silent",
+               _rm({"id": "r-3", "evidence": "doc.md"}, _td6) == ([], [], []))
+        expect("EV6e a missing evidence file is left to EV1",
+               _rm({"id": "r-4", "claim_status": "revoked", "evidence": "gone.md"}, _td6) == ([], [], []))
+        expect("EV6f a URL evidence is not a text check",
+               _rm({"id": "r-5", "claim_status": "revoked", "evidence": "https://x/y"}, _td6) == ([], [], []))
     _lg_exist = os.path.abspath(__file__)
     _lg_missing = os.path.join(_tf.gettempdir(), "zz_no_such_claims_ledger.json")
 
@@ -2746,6 +2813,7 @@ def main():
             blockers, warns, notes = ["unknown kind: %s" % kind], [], []
         check_distribution(c, blockers, warns, notes)
         check_evidence_targets(c, args.repo, blockers, warns, notes)
+        check_retraction_marked(c, args.repo, blockers, warns, notes)
         check_claim_meta(c, blockers, warns, notes)
         # v0.4.13: a quant_claim can carry independence too (single-side rates do). Until now the
         # block was only read on stat_test, so an empirical declaration there would have been a
