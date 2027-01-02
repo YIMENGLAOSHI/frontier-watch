@@ -1,3 +1,33 @@
+## 2027-01-02 — 协议索引 v0.5.38：v0.4.18 的 13 仓 CI 实测（无代码改动）
+
+> 协议索引 v0.5.37 → v0.5.38；`tools/protocol_check.py` 仍为 v0.4.18，本轮无代码改动。
+
+**13 仓全部重跑，把 EV4 的输出从本地推测换成 CI 实测。** 13 仓 `workflow_dispatch` 全部完成，`toolkit-sha.txt` 一致指向 `1e20c59f05`，从 `protocol-gate-result` artifact 直读：
+
+| 仓 | verdict | n_claims | exit | run | doc_lint | declared |
+| --- | --- | --- | --- | --- | --- | --- |
+| `surgical-robot-audit` | `pass` | 2 | 0 | 53265275898 | 0 | v0.4.2 |
+| `solid-state-audit` | `pass_with_warnings` | 11 | 1 | 53265278341 | 1 | v0.4.3 |
+| `semi-equip-audit` | `pass_with_warnings` | 1 | 1 | 53265281052 | 0 | v0.4.2 |
+| `seam-audit` | `pass` | 3 | 0 | 53265283879 | 0 | v0.4.2 |
+| `minilidar-supply-audit` | `pass` | 4 | 0 | 53265286653 | 0 | v0.4.2 |
+| `medimaging-audit` | `pass_with_warnings` | 9 | 1 | 53265289367 | 0 | v0.4.2 |
+| `materials-ria-audit` | `pass_with_warnings` | 6 | 1 | 53265291819 | 0 | v0.4.2 |
+| `leo-constellation-audit` | `pass_with_warnings` | 4 | 1 | 53265294311 | 0 | v0.4.14 |
+| `hopto-audit` | `pass_with_warnings` | 0 | 1 | 53265296982 | 0 | v0.4.2 |
+| `evtol-cost-audit` | `pass` | 3 | 0 | 53265299825 | 0 | v0.4.2 |
+| `eda-coverage-audit` | `pass` | 2 | 0 | 53265302462 | 0 | v0.4.2 |
+| `cavegs-audit` | `pass_with_warnings` | 5 | 1 | 53265304970 | 0 | v0.4.2 |
+| `ai-compute-audit` | `pass_with_warnings` | 9 | 1 | 53265307494 | 0 | v0.4.2 |
+
+**逐仓 verdict 与 v0.4.17 一致 13/13，合计 59 claim、`pass` 5 / `pass_with_warnings` 8 / `fail` 0，`doc_lint` 仍为 1。** 这是 EV4 该有的结果：它只增加信息，不改变任何结论。
+
+**13 个仓的 `version_lag` 全部为真，13 个仓的 ledger 新增 note 各 1 条。** `declared_version` 从 artifact 读回来与普查值逐仓相符：11 个 v0.4.2、`solid-state-audit` v0.4.3、`leo-constellation-audit` v0.4.14。也就是说，现在任何一个仓的 gate JSON 里都能读到「这份台账是照着哪一版判据集写的」，并且知道它比当前门禁落后多少。这个信息此前在 13 个仓里都不存在——字段有值，但没有读者，所以没人发现它一直错着。
+
+**ledger 层新产出 blocker 0 条、warning 0 条。** `hopto-audit` 的 1 条 warning 是 EV3 既有的空台账提示，与 EV4 无关。唯一一处需要说明的取证边界：v0.4.17 那轮的 artifact 读取脚本只保存了汇总，没有留存逐 claim `status`，所以 CI 层只能比 verdict 与总数；claim 级一致性由本地对 13 仓全部 59 条 claim 的两版逐条对跑承担（差异 0/13）。v0.4.18 起 `verdict_v0418.json` 保存了逐 claim `status`，下一轮可以直接比。
+
+**`frontier-watch` 自身 selftest 五次推送全部 success**：`c388403c92`（工具 v0.4.18）、`5133cf43c9`（docs/123）、`f4841f4d53`（模板）、`b9f52ce8aa`（协议索引 v0.5.37）、`1e20c59f05`（CHANGELOG）。
+
 ## 2027-01-02 — 协议索引 v0.5.37：台账自称的版本与实际门禁脱节（v0.4.18 落地 EV4）
 
 > `tools/protocol_check.py` v0.4.17 → v0.4.18；协议索引 v0.5.36 → v0.5.37；新增 `docs/123-ledger-declared-version.md` 与 `OBS-018`。
