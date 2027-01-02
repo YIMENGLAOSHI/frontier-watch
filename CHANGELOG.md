@@ -1,3 +1,41 @@
+## 2027-01-02 — 协议索引 v0.5.47：858 个变异体量出字段有没有读者，落地 EV7（单位不能是空内容）
+
+> 协议索引 v0.5.46 → v0.5.47；`tools/protocol_check.py` v0.4.20 → **v0.4.21**（151,554 B，189 条断言，新增 EV7）；`tools/eval_validity.py` 仍为 v0.4.0，`tools/claim_scan.py` 仍为 v0.8.3。
+
+**这一轮问的不是「门禁有没有算错」，是「每个字段被改坏时有没有人喊」。** 底本用 13 仓 59 条真实 claim，逐字段做单点删除与改值，858 个变异体：
+
+| 结果 | 数量 | 占比 |
+| --- | --- | --- |
+| 拦成 `unsupported` | 576 | 67.1% |
+| 变成告警 | 111 | 12.9% |
+| **完全静默** | **171** | **19.9%** |
+
+反过来的一条好消息：删除 `value`、`unit`、`reconciled`、`evidence` 分别 50/50、50/50、50/50、52/59 被拦，21 个字段里 12 个的删除变异 100% 被拦——必填字段的存在性检查是真活着的。
+
+**静默不是一种东西，是四类，只有一类是真缺口。**
+
+| 静默 | 数量 | 性质 |
+| --- | --- | --- |
+| `note` | 23 | 自由文本，按设计没有读者 |
+| `derivation` 24、`quote_scope` 4、`deviation_pct` 2 | 30 | 该 claim 走的判定分支不读它（`reconciled=false` / `can_be_quoted=false`） |
+| `evidence` 7、`source_date` 8、`can_be_quoted` 2、`distribution` 1、`evidence_extra` 1 | 19 | 全部落在 `kind=general`（7 条）与 `kind=stat_test`（2 条）：`general` 只吃一条 `no protocol applies` 警告，携带的字段一个都不校验 |
+| **`unit` 写成空字符串** | **49/50** | 真缺口：`unit` 必填，但填成 `""` 之后没有任何检查读它，而它是数值的对象身份（OBS-002） |
+
+`value` 的 38/46 静默（数值 ×1.5 无人察觉）属 OBS-014 的边界，那一层已经判过不落地，本轮不重复。
+
+**落地 EV7**：`unit` 存在但不是字符串 → warning；是字符串但落在 ASCII 占位符表（空串、空白、`-`、`--`、`n/a`、`na`、`none`、`null`、`unknown`、`tbd`、`todo`、`?`）→ warning「carries nothing」。中文「无量纲」不进表——它是真实陈述，不是占位符；这条边界沿用 OBS-017 八词表的取向。选 warning 而非 blocker：现网 50 条 `unit` 全部非空、零误报，但无量纲量确有合法写法。
+
+| 检验 | 结果 |
+| --- | --- |
+| 自测 | 184 → 189 条断言（`EV7a`–`EV7e`），离线通过 |
+| 变异召回 | 50 条 `unit` 全部改空，v0.4.21 报出 **50/50**（v0.4.20 只报 1/50，且报的是 `delta_metric` 不在 `unit` 里） |
+| 真实回归 | 13 仓 59 条 claim，v0.4.20 vs v0.4.21 **差异 0 条**，告警 17 → 17（本地 stub docs 基线） |
+| 13 仓 CI | 13/13 success，`toolkit-sha` = `d1bca6c8ac`，59 claim，`pass` 5 / `pass_with_warnings` 8 / `fail` 0，告警 16，`doc_lint` 1，**EV7 命中 0**，基线差分 drift 0 |
+
+**看见了但不动的静默**：`stat_report` 删除 2/2（自测 `S54 absent stat_report is silent` 是明写的设计决定，2 条真实 `stat_test` 都带它，现网零影响）；`claim_status` 删除 1/1（不能要求 59 条都声明，EV6 升级路径在 `OBS-022.next_trigger`）；`independence` 5/5、`proportion` 4/5（OBS-010 已记的「声明后生效」结构）；`general` 类 7 条（加内容约束等于发明不存在的协议）。
+
+**机制记录**：`kind` 既是规则集开关（OBS-023 结论），也是**字段读者**开关——把字段挂在 `general` 下，`evidence`/`source_date`/`can_be_quoted` 全部失效。现网 7 条 `general` 无一例滥用，仅作机制登记。`OBS-024.next_trigger` 三条：`stat_test` 缺 `stat_report` 且结论被引用、`claim_status` 删后结论仍对外、`unit` 为空但被当量纲使用——任一出现才升级。
+
 ## 2027-01-02 — 协议索引 v0.5.46：OBS-023 补 13 仓实测，verdict 与 v0.5.44 逐仓一致（无代码改动）
 
 > 协议索引 v0.5.45 → v0.5.46；`tools/protocol_check.py` 仍为 v0.4.20，`tools/eval_validity.py` 仍为 v0.4.0，`tools/claim_scan.py` 仍为 v0.8.3。本轮只补证据。
