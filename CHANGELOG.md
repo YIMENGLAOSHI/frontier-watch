@@ -1,3 +1,23 @@
+## 2027-01-02 — 协议索引 v0.5.46：OBS-023 补 13 仓实测，verdict 与 v0.5.44 逐仓一致（无代码改动）
+
+> 协议索引 v0.5.45 → v0.5.46；`tools/protocol_check.py` 仍为 v0.4.20，`tools/eval_validity.py` 仍为 v0.4.0，`tools/claim_scan.py` 仍为 v0.8.3。本轮只补证据。
+
+**门禁代码没改，重跑是为了证明没改就没变。** 13 仓 `workflow_dispatch` 全部 success，`toolkit-sha.txt` 13/13 指向 `70af1f04ac`（本轮三条文档提交后的新头），从 `protocol-gate-result` artifact 直读门禁 JSON：
+
+| 项 | v0.5.46 实测 | 与 v0.5.44 对比 |
+| --- | --- | --- |
+| 可读仓 | 13 / 13 | 一致 |
+| claims 合计 | 59 | 一致 |
+| verdict | `pass` 5 / `pass_with_warnings` 8 / `fail` 0 | 逐仓一致 |
+| `doc_lint` | 1（`solid-state-audit/PROTOCOLS.md:50`） | 一致 |
+| 告警合计 | 16 | 一致 |
+| EV6 | warning 0 / note 1（`materials-ria-audit`） | 一致 |
+| 基线差分 | 退出码 0，drift 0 | 一致；notice 仅 `tool_version`（v0.4.19 → v0.4.20）与 `toolkit_sha` |
+
+**证据链路上的一个坑已修**：artifact 下载首个仓遇到 `WinError 10060`，原因是脚本只捕获 `HTTPError`、未捕获 `URLError`，异常直接中断整轮。改为捕获全部异常并记 `api_net_*` 后重试成功，13/13 全部读到，未静默跳过任何仓。
+
+**没有动的**：门禁代码、`eval_validity.py`、`eval.example.json`、13 仓 workflow、`protocols/verdict-baseline.json`（verdict / `n_claims` / `doc_lint` 均无变化，无 drift 可记）。`OBS-023` 保持 `status=recorded`，`next_trigger` 不变：出现第一条 `agent_eval` claim 进任一被审计仓时，才把「携带评测块而门禁未判」升为 blocker。
+
 ## 2027-01-02 — 协议索引 v0.5.45：EVAL-005 的八条缺口逐条可复跑，且不新增检查（无代码改动）
 
 > 协议索引 v0.5.44 → v0.5.45；`tools/protocol_check.py` 仍为 v0.4.20（149,994 B，184 断言），`tools/eval_validity.py` 仍为 v0.4.0（51,653 B，111 断言），`tools/claim_scan.py` 仍为 v0.8.3。本轮只落文档与台账。
