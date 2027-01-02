@@ -1,3 +1,30 @@
+## 2027-01-02 — 协议索引 v0.5.43：撤回只写在台账里，读者看到的原文照旧（新增 EV6）
+
+> 协议索引 v0.5.42 → v0.5.43；`tools/protocol_check.py` v0.4.19 → v0.4.20（149,994 B，184 条断言）；`tools/claim_scan.py` 仍为 v0.8.3。
+
+**台账标了撤回，不代表读者看不到那句话。** 13 仓 59 条 claim 里声明 `claim_status` 的只有 1 条：`materials-ria-audit` 的 `laundering-control-underestimates-refuted`，取值 `unaccepted`，`can_be_quoted=false`，`quote_scope` 明确写「不得把『对照集低估全领域程度』当作结论引用」。但台账不是读者读的那一页。它的证据文件 `results/RETRACTION_LAUNDERING_STUDY.md`（5,484 B，64 行）第 22 行仍是原样断言:
+
+```
+- 两样本一致指向“极高洗白”；随机样本更高（98.6% > 94.4%），符合预期：大案关注度略高，故对照集**低估**了全领域程度。
+```
+
+全文 `低估` 命中 1 次（就是这一行），`不成立` 0 次，`撤回` 0 次，`不可引用` 0 次，claim id 0 次。OBS-006 那轮簇稳健复算（`se_diff=0.026779`、`z=-1.5421`、`p=0.1230`，不显著）推翻的正是这句解读，但复算在 `results/CLUSTER_ROBUST.md`，顺着第 22 行走不到。**这条撤回对机器可见、对人不生效。**
+
+**落地 EV6：读状态，不读引用标志。** `check_retraction_marked()` 只看 `claim_status` ∈ {`unaccepted`,`revoked`}：证据文件里出现该 claim id 记 note（读者看得到），未出现记 warning——`the sentence a reader sees still stands, and the withdrawal exists only in the ledger`。证据为 URL、无 `--repo`、证据文件不存在三种情形静默（文件缺失归 EV1，不重复报）。EV6 不判断被否结论真假，只判断撤回有没有到达读者。
+
+**首版范围是错的，被全量回归拦下。** 第一版把触发条件写成「撤回态 **或** `can_be_quoted=false`」，理由是两者都「不该再引用」。13 仓回归立刻不同意：
+
+| 口径 | 命中 | 影响 |
+| --- | --- | --- |
+| 撤回态 ∪ 不可引用（首版） | 19 条 / 8 仓 | 3 仓 verdict 由 `pass` 翻成 `pass_with_warnings`（`surgical-robot-audit`、`minilidar-supply-audit`、`eda-coverage-audit`） |
+| 仅撤回态（落地版） | 1 条 / 1 仓 | 仅 `materials-ria-audit` 告警 4 → 5，verdict 不变 |
+
+分开数：声明状态 1 条，`can_be_quoted=false` 18 条，两者兼具 1 条，**仅不可引用 17 条**。那 17 条是「不可直接引用」——语境依赖、需带限定、或只对本仓有效——**没有人说它不成立**。要求它们的证据文件写「本条已撤回」等于用一个从未约定过的约定去翻 3 个仓的 verdict。**撤回是结论被否，不可引用是引用纪律，两件事不能共用一条规则。**
+
+**回归与基线。** 13 仓快照对照 v0.4.19：差异 1/13，`materials-ria-audit` 告警 4 → 5，verdict 仍 `pass_with_warnings`；`n_claims` 与 `doc_lint` 无变化，因此 `protocols/verdict-baseline.json` 不需更新，差分应为 `no drift`。自测 178 → 184 条断言（`EV6a`–`EV6f`）离线通过。
+
+**下一步不是改检查，是改原文。** EV6 的产出不是又一条告警，而是指出了缺陷的位置：应在第 22 行加标记（点名 claim id、写明该解读在簇稳健口径下不成立、指向 `results/CLUSTER_ROBUST.md`）。告警在改对原文之后自然消失——这是这条检查唯一被设计成会消失的方式，不得关检查或降级。
+
 ## 2027-01-02 — 协议索引 v0.5.42：13 仓判定结果有了基线（新增 tools/verdict_baseline.py）
 
 > 协议索引 v0.5.41 → v0.5.42；`tools/protocol_check.py` 仍为 v0.4.19，`tools/claim_scan.py` 仍为 v0.8.3；新增 `tools/verdict_baseline.py` v0.1.0（15,555 B）与 `protocols/verdict-baseline.json`（13 仓）。
