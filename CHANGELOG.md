@@ -1,3 +1,48 @@
+## 2027-01-02 — 协议索引 v0.5.45：EVAL-005 的八条缺口逐条可复跑，且不新增检查（无代码改动）
+
+> 协议索引 v0.5.44 → v0.5.45；`tools/protocol_check.py` 仍为 v0.4.20（149,994 B，184 断言），`tools/eval_validity.py` 仍为 v0.4.0（51,653 B，111 断言），`tools/claim_scan.py` 仍为 v0.8.3。本轮只落文档与台账。
+
+**先把真实形态数清楚：EVAL-005 在 13 仓的落点是零。**
+
+| 项 | 实测 |
+| --- | --- |
+| 13 仓 claims | 59（`quant_claim` 50 / `general` 7 / `stat_test` 2） |
+| `kind=agent_eval` | **0 条** |
+| 13 仓 274 个文本文件里 `contamination` / `method_limit` / `eval_total_evidence` / `zero_detection_meaning` / `runtime_retrieval` / `eval_validity` | 各 **0 处** |
+| 13 仓 `.github/workflows/protocols.yml` | 13/13 各 2,302 B，只调 `protocol_check.py`，`eval_validity` 0 次 |
+| `frontier-watch/selftest.yml` | 1,118 B，含 `eval_validity.py --self-test`——只跑离线断言，从不对仓内数据运行 |
+
+C1–C27 这 27 条细粒度判据，从未判过任何被审计仓的真实声明。门禁侧与评测有关的唯一入口是 `check_agent()`：11 个必填字段加 8 类算术，由 `kind == "agent_eval"` 一个字符串唯一触发。
+
+**八条缺口不是「文档承认的边界」就算完了，逐条给了探针与判定。** 用 v0.4.0 的合规样例，每条只改一个字段：
+
+| # | 缺口 | 探针 | 判定 |
+| --- | --- | --- | --- |
+| 1 | `method_limit` 质量 | 两支都写 `没有边界问题`（6 汉字） | `provisional`，0 blocker；写 `无`（1 字）才被拦 |
+| 2 | `eval_total_evidence` 只判指得到 | 填 `README 表 7 第 4 行（编造，实际不存在）` | `provisional`，note 把编造串标为 `backed by evidence` |
+| 3 | `method_union_coverage` 自述 | 两支各填 1055 = `eval_total` | `provisional`，`lower bound 1055 covers scanned 1055` |
+| 4 | `zero_detection_meaning` 自述 | `true_zero` | `provisional`，「方法适用」由声明方自述 |
+| 5 | `eval_total_source` 无交叉核验 | 同 #2 / 另测不写定位 | 编造定位 → `provisional`；不写定位 → `unaccepted`（C25） |
+| 6 | 时间保护豁免 | 纯 `time_split` 的 `eval_date_evidence` 换成编造串 | **`accepted`**，0 warning，note 记为 `backed by evidence` |
+| 7 | 语义级黑箱 | `methods=["model_based"]` + 边界写空话 | `provisional` |
+| 8 | C24 方法适用性粗分类 | 同 #7 | `provisional`，`model_based` 被自动视为检测型 |
+
+八条全部复现。第 6 条比 `docs/102` 写得更弱一层：文档说 C26「只警告」，实测给了编造出处时连 warning 都没有，只有一条 note。合规外观的成本被量化到 6 个汉字 / 一个定位样式的串。
+
+**门禁的评测臂一旦被触发，会放行 `eval_validity` 判死的声明。** 探针：`protocols/eval.example.json` 第二条 `example-ngram-no-limit` 在 `eval_validity` 下是 `unaccepted`（`claim=clean` 无 `detected`、`ngram` 无 `method_limit`、字符串级方法不能单独支撑 `clean`）。补上 `check_agent` 要的数值字段后，只改 `kind`：
+
+| `kind` | 门禁 | 同一份 JSON 的 `eval_validity` |
+| --- | --- | --- |
+| `agent_eval` | **`pass`** / `supported` / 0 warning | `unaccepted`（3 blocker） |
+| `quant_claim` | `fail`（拦 `reconciled`/`can_be_quoted`/`source_date`，与评测无关） | `unaccepted` |
+| `general` | `pass_with_warnings`（唯一 warning：`no protocol applies`） | `unaccepted` |
+
+规则集完全由 `kind` 选择，所以把评测声明写成 `general` 比写成 `agent_eval` 更容易过闸。这不是已发生的误判——13 仓 0 条 `agent_eval`，该臂从未被真实数据触发——它是一个尚未被使用的缺口。
+
+**不新增检查。** 三条依据都落在实测上：13 仓命中 0，此刻加 EV7 只会得到一条永不触发的规则（与 `OBS-009`、v0.5.25 的处理一致）；加字段不解决「声明一致性 vs 声明为真」的结构，只会把缺口从「缺字段」变成「字段填错也不报」——现在通过需 6 个汉字，加结构检查后需 6 个汉字加一个动词；门禁与细工具的接缝需要先有真实实例，才能验证「要求附带 `eval_validity` 判定」会不会把合法声明全部拦死。
+
+**落地**：`docs/128-eval005-gap-probes.md`、`protocols/protocols.json` 的 `OBS-023`（`status=recorded`）。**不落地**：`check_agent` 不动，C1–C27 不搬进门禁，`eval_validity.py` 与 `eval.example.json` 不改，13 仓 workflow 不动。`OBS-023.next_trigger`：出现第一条 `agent_eval` claim 进任一被审计仓时，才把「携带评测块而门禁未判」升为 blocker。
+
 ## 2027-01-02 — 协议索引 v0.5.44：EV6 已进 13 仓 CI，原文已修，告警按设计消失（无代码改动）
 
 > 协议索引 v0.5.43 → v0.5.44；`tools/protocol_check.py` 仍为 v0.4.20，`tools/claim_scan.py` 仍为 v0.8.3，本轮无门禁代码改动，只有实测证据与被审计仓的一处原文修正。
