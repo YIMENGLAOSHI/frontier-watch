@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.31",
+  "version": "v0.5.32",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -627,7 +627,7 @@
     "revoked"
   ],
   "gap_fills": "docs/80-gap-fills.md",
-  "updated": "2027-01-01",
+  "updated": "2027-01-02",
   "ci": {
     "toolkit_repo": "frontier-watch",
     "toolkit_path": "tools/protocol_check.py",
@@ -864,6 +864,53 @@
         "why_not_extended": "保守扩展 4 条新增全部落在 ledger 台账输入行（被审计对象的技术节点与构型参数），零条审计结论；激进扩展 68 条以仓库结构计数、工时、规格值为主。区分参数/计数与结论量靠语义角色而非单位形态，写不成 schema 也无法做成 CI 检查，按纪律只记录为观察",
         "not_a_fix": "tools/claim_scan.py 仍为 v0.8.2，未改代码；两套扩展均为一次性对比实验",
         "boundary": "离线语料每仓有上限，非 13 仓全文件，漏配若只存在于未缓存文件则本轮测不到"
+      },
+      "doc_latest": "docs/120-numeric-signal-on-ledger.md",
+      "unit_signal_on_ledger": {
+        "date": "2027-01-02",
+        "doc": "docs/120-numeric-signal-on-ledger.md",
+        "method": "取远端 main 的 13 仓 claims.json（59 条 claim、50 条带 value），按 unit 分类；再逐行读 protocol_check.py v0.4.15 确认 unit 的读取点；最后按归一化 unit 分组做数值并存检测并逐组对原文核对",
+        "unit_readers": [
+          "check_quant 第 154 行：unit 只在必填字段存在性循环里被读到",
+          "check_quant 第 277 行：delta_metric 的记号是否出现在 unit 字符串里"
+        ],
+        "ledger_shape": {
+          "with_value": 50,
+          "percent": 21,
+          "multiple": 2,
+          "magnitude_or_physical": 27
+        },
+        "percent_detail": {
+          "bare_percent": 10,
+          "with_qualifier": 11
+        },
+        "percent_support": {
+          "with_proportion": 5,
+          "with_independence_too": 3,
+          "without_any_support": 16
+        },
+        "why_percent_check_rejected": "16 条无支撑的百分比全部是被审计对象自述值（重启率、良率、淘汰率、ZeFF 提升、跨口径 90%/70%、60% 覆盖率），审计仓的职责是登记而非复算；要求 proportion 会一次性产生 16 条落在合法自述值上的 warn，判别力为零",
+        "unit_group_collision": {
+          "groups": 7,
+          "claims": 20,
+          "true_collision": 1,
+          "false_positive": 6,
+          "true_item": "leo-constellation-audit satellites 38000(wanxing-total-38k) vs 40000(media-40k)，同一测量的不同来源口径",
+          "false_items": [
+            "ai-compute-audit %: 31 MFU vs 18.6 吞吐提升（不同量）",
+            "ai-compute-audit PUE: 1.13/1.26/1.27/1.18（不同机房与方案）",
+            "cavegs-audit m(p95): 0.057 vs 2.81（不同方法与场景）",
+            "materials-ria-audit %: 98.6/6.6/94.4（random/upper/control 三簇不同对象）",
+            "medimaging-audit %: 0.64/100/1.5/100（ZeFF 提升、分类准确率、DE 三类指标）",
+            "seam-audit %(重启率): 100/0/43（无 claim / 有 claim / dim 改造前三种条件）"
+          ],
+          "discriminative_power": "1/7"
+        },
+        "verdict": "不落地单位一致性检查、不扩单位表",
+        "why_not_built": "量纲是最粗的分类，不承载对象身份：% 底下至少有良率、准确率、覆盖率、提升幅度、淘汰率、重启率六种不同的量，按 unit 归一必然把同量纲不同对象判成同测量冲突",
+        "direction_correction": "OBS-002 原始表述的偏斜只存在于扫描器召回侧：台账 50 条带 value 中 27 条本身就是量级/物理单位型（satellites/PUE/TFLOPS/USD-h/km/m(p95)/℃/GWh/元每Wh/万/万例/款/项/分/CPS），人工登记并不偏向相对量",
+        "not_a_fix": "tools/protocol_check.py 仍为 v0.4.15，本轮零代码改动",
+        "boundary": "real/ 只是远端 main 的 claims.json 快照，不含未被 claim 引用的 ledger 行；真并存/假阳性由人工逐组读取文判定，不能自动推广到新增分组"
       }
     },
     {
@@ -1148,6 +1195,19 @@
       "distinct_from": "与 OBS-013 不同：那条是文件在不在（可机检，已落地）。这条是文件对不对（本次量完仍不可安全机检）。与 OBS-004 同向：自述字段只做一致性不核真实性；本条的边界更进一步——即便是可读的第三方文件，机器也只能确认字面出现，不能确认推导成立。与 OBS-009 同型：零命中/不可靠即不发布，只记录。",
       "open_edge": "50/50 可定位只说明登记的数字能在文件里找到字面来源，不说明这个数字是从这份证据推出来的，也不说明文件自身可信。5 条位置错位已在文档里逐条列出，本轮未改动任何 claim。19 个文件中含唯一一条 evidence_extra（materials-ria-audit/results/CLUSTER_ROBUST.md）。普查脚本只读，产物在 temp/，不入库。",
       "next_trigger": "出现真实矛盾实例——即 claim 登记的数值在它自己引用的 evidence 里按「实体名 + 单位 + 数值」同行锚定后仍找不到、或找到的是不同量（须给出仓 / claim id / 文件行号 / 两个数值与各自量纲）——时，才落地内容级检查；实现必须满足三条锚定（实体名同行、unit 符号同行、数值容差匹配），数量型 0 值走「未披露」声明通道不参与数值检索，并同跑 13 仓全量回归给出逐仓 verdict 差异。"
+    },
+    {
+      "id": "OBS-015",
+      "status": "recorded",
+      "title": "文档声称台账已有字段隔离口径，实际该字段一条也没有",
+      "doc": "docs/120-numeric-signal-on-ledger.md",
+      "date": "2027-01-02",
+      "mechanism": "leo-constellation-audit/docs/RESULTS.md:31 写「目标数（远景）与在轨数口径不同，禁止混比——台账已用 metric 字段隔离」，但该仓 4 条 claim 无 metric 字段，13 仓 59 条 claim 中 metric 出现 0 次，metric_name/measure/caliber/scope/dimension 亦为 0 次（quote_scope 37 次）。隔离靠的是各自独立的 claim id 与 note 里的口径叙述，是人工阅读约定，没有任何字段或检查承载它。同一仓的 satellites 38000(wanxing-total-38k) 与 40000(media-40k) 是全部 50 条里唯一一组「同测量不同来源值且都可引用」的真实并存，缺的正是这个字段。",
+      "distinct_from": "与 OBS-013 同型但是镜像方向：OBS-013 是字段写进台账却没有读者（evidence_extra、claim_status），本条是文档声称字段存在、台账里根本没有。与 OBS-004 同边界：自述字段只做一致性，不做真实性；本条的缺口连字段都不存在。与 OBS-002 的台账侧普查同批发现：单位不承载对象身份，metric 才是承载它的位置，而它缺失。",
+      "why_not_built": "补空字段会立刻造出第二类死字段：没有检查读它，等于把 OBS-013 的教训重演一次。若真的落地 metric 检查（同仓同 metric 多值且都可引用 → warn），当前真实命中只有 1 组，其余 6 组按 unit 归一会全部假阳，必须先有对象身份的可靠来源才能做，而这需要人工为每条 claim 标注度量对象，属另一轮人工标注工作。",
+      "resolution_done": "已把 leo-constellation-audit/docs/RESULTS.md:31 改为与台账一致的表述：口径差异由独立 claim id 与 note 承担，metric 字段未落地，禁止跨 id 混比。不补字段。",
+      "open_edge": "修正只覆盖一处已知不实表述，没有能力扫描其他仓文档里同类「声称有某字段/某检查」的句子；这类表述是自然语言，做交叉校验需要解析语义，写不成 schema。",
+      "next_trigger": "出现第二个「文档声称台账含某字段或某检查、实测该字段/检查在 13 仓台账或 tools/ 中零存在」的具体实例（须给出仓/文件/行号/原句与实测计数），或出现确有对象身份标注需求且能被机器读取的来源（例如上游台账给每个 claim 一个稳定的 metric 标识符）时，才考虑落地 metric 字段与同 metric 多值并存检查，并同跑 13 仓全量回归给出逐仓 verdict 差异；在此之前不补空字段、不做 unit 级并存检测。"
     }
   ],
   "quant_claim_forms": {
