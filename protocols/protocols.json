@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.29",
+  "version": "v0.5.30",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -574,7 +574,28 @@
           "regression": "13 仓 verdict 与 v0.4.14 逐仓一致（pass 5 / pass_with_warnings 8 / fail 0），改动只新增 note",
           "probes": "P1 evidence 改 docs/NOT_THERE.md -> fail（v0.4.14 为 pass_with_warnings）；P2 evidence_extra 改不存在 -> fail（v0.4.14 为 pass_with_warnings）；P3 claim_status=mostly -> fail（v0.4.14 为 pass_with_warnings）；P5 evidence 改空白 -> fail（v0.4.14 为 pass_with_warnings）；P4 evidence 改 URL -> 两版均 pass_with_warnings；P6 删 evidence -> 两版均 fail（旧检查 missing: evidence 已拦，不记作新版效果）；P7 claim_status=ACCEPTED -> pass_with_warnings；P8 evidence=./docs/RESULTS.md -> pass_with_warnings",
           "corpus_defect": "首次回归 12 仓全 fail，根因是离线语料 corpus/ 只存 claim_scan 需要的文件，缺 docs/RESULTS.md 等 14 个被 evidence 引用的文件；旧检查不查存在性所以从未暴露，加上存在性检查后不完整夹具全网打红。已按远端补齐这 14 个文件，回归输入也从 snap_v0527 快照换成远端 main 的实际台账。",
-          "verdict_change": "真实台账无变化；P1 / P2 / P3 / P5 四条变异在 v0.4.14 上均 pass_with_warnings、在 v0.4.15 上均 fail"
+          "verdict_change": "真实台账无变化；P1 / P2 / P3 / P5 四条变异在 v0.4.14 上均 pass_with_warnings、在 v0.4.15 上均 fail",
+          "ci_evidence": {
+            "scope": "13 仓全部在 v0.4.15 下跑过 protocols workflow，job 级全 success；这比 tree 列表核验更强——CI 的 --repo . 指向真实 checkout 出来的工作树，os.path.exists 在真实文件系统上逐条通过",
+            "date": "2027-01-02",
+            "jobs": {
+              "surgical-robot-audit": "run 53244606830 / job 164887555470 success",
+              "solid-state-audit": "run 53244609556 / job 164887563428 success",
+              "semi-equip-audit": "run 53244612183 / job 164887572811 success",
+              "seam-audit": "run 53244616444 / job 164887585366 success",
+              "minilidar-supply-audit": "run 53244619304 / job 164887593901 success",
+              "medimaging-audit": "run 53244622382 / job 164887604192 success",
+              "materials-ria-audit": "run 53160362490 / job 164619319820 success",
+              "leo-constellation-audit": "run 53160357979 / job 164619305614 success",
+              "hopto-audit": "run 53244625226 / job 164887615524 success",
+              "evtol-cost-audit": "run 53244627986 / job 164887627736 success",
+              "eda-coverage-audit": "run 53244667623 / job 164887751692 success",
+              "cavegs-audit": "run 53244670278 / job 164887765976 success",
+              "ai-compute-audit": "run 53244673081 / job 164887769518 success"
+            },
+            "frontier-watch_selftest": "run 53160325291 @ e3d8eb9528 / job 164619197026 success，11 步全 success，含 protocol_check.py self-test（151 assertions）",
+            "limits": "job 日志未读取（历史多次 403），证据只到 run / job 级，不写成读出了 verdict 行；materials-ria-audit 带 evidence_extra，是该检查的直接对象"
+          }
         }
       },
       "implemented": true
