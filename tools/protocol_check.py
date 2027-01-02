@@ -70,6 +70,12 @@ import sys
 AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k", "ci95", "paired", "repeats"]
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
 BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
+# v0.4.21: units that are present but say nothing. Deleting `unit` was already a blocker
+# (required list); leaving it as an empty string passed every check, which the mutation run
+# in docs/129 measured: 50 of 59 real claims carry a unit, and 49 of those 50 mutants left
+# the verdict untouched. The list is ASCII placeholders only - Chinese "无量纲" is a real
+# statement, not a placeholder, so it stays outside the table.
+UNIT_PLACEHOLDERS = ["", "-", "--", "n/a", "na", "none", "null", "unknown", "tbd", "todo", "?"]
 
 # v0.4.17: four false-positive classes the word list never handled. Measured first: all eight
 # doc_lint hits across the 13 repos were one word (已验证) and none of them was a sourceless
@@ -98,7 +104,7 @@ def _in_span(line, word):
             return True
     return False
 Z = 1.959963985
-VERSION = "v0.4.20"
+VERSION = "v0.4.21"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 ABSENT_REASON_MIN = 20       # absent date: the claim itself must say why, a repo note does not count
@@ -195,6 +201,14 @@ def check_quant(c, root):
     ev = c.get("evidence")
     if not isinstance(ev, str) or not ev:
         blockers.append("evidence path must be a non-empty string")
+
+    unit = c.get("unit")
+    if not isinstance(unit, str):
+        warns.append("unit=%r is not a string: the unit has to be written down, not inferred" % (unit,))
+    elif unit.strip().lower() in UNIT_PLACEHOLDERS:
+        warns.append("unit=%r carries nothing: the unit is the number's object identity (OBS-002), "
+                     "an empty one cannot be told apart from a dimensionless quantity; write the "
+                     "unit, or the ratio the figure is measured against" % (unit,))
 
     reconciled = c.get("reconciled")
     quotable = c.get("can_be_quoted")
@@ -2553,6 +2567,17 @@ def self_test():
                _rm({"id": "r-4", "claim_status": "revoked", "evidence": "gone.md"}, _td6) == ([], [], []))
         expect("EV6f a URL evidence is not a text check",
                _rm({"id": "r-5", "claim_status": "revoked", "evidence": "https://x/y"}, _td6) == ([], [], []))
+    # v0.4.21 / EV7: a unit that is present but empty
+    expect("EV7a an empty unit warns",
+           w(q(unit=""), "carries nothing"))
+    expect("EV7b a whitespace unit warns",
+           w(q(unit="   "), "carries nothing"))
+    expect("EV7c an ASCII placeholder unit warns",
+           w(q(unit="-"), "carries nothing"))
+    expect("EV7d a real unit is silent",
+           not w(q(unit="%"), "carries nothing"))
+    expect("EV7e a missing unit still blocks (required list, not EV7)",
+           b(q(unit=_DROP), "missing: unit"))
     _lg_exist = os.path.abspath(__file__)
     _lg_missing = os.path.join(_tf.gettempdir(), "zz_no_such_claims_ledger.json")
 
