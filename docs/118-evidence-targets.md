@@ -78,3 +78,29 @@
 ## 7. 触发条件
 
 `OBS-013.next_trigger`：出现 `evidence` 指向的文件确实存在、但文件内容与 claim 登记的数值不一致的实例（须给出仓 / claim id / 文件中的行号与两个数值）时，把 existence 升级为内容级交叉校验——至少要求 claim 的关键数值能在 evidence 文件里按行定位，并同跑 13 仓全量回归。在此之前只做存在性、非空与 URL 放行。
+
+## 8. CI 验证：13 仓全绿
+
+发布后逐仓 `workflow_dispatch` 触发 `protocols.yml`，13 仓 run 级与 job 级全部 success：
+
+| 仓 | run | job | 结论 |
+|---|---|---|---|
+| `surgical-robot-audit` | 53244606830 | 164887555470 | success |
+| `solid-state-audit` | 53244609556 | 164887563428 | success |
+| `semi-equip-audit` | 53244612183 | 164887572811 | success |
+| `seam-audit` | 53244616444 | 164887585366 | success |
+| `minilidar-supply-audit` | 53244619304 | 164887593901 | success |
+| `medimaging-audit` | 53244622382 | 164887604192 | success |
+| `materials-ria-audit` | 53160362490 | 164619319820 | success |
+| `leo-constellation-audit` | 53160357979 | 164619305614 | success |
+| `hopto-audit` | 53244625226 | 164887615524 | success |
+| `evtol-cost-audit` | 53244627986 | 164887627736 | success |
+| `eda-coverage-audit` | 53244667623 | 164887751692 | success |
+| `cavegs-audit` | 53244670278 | 164887765976 | success |
+| `ai-compute-audit` | 53244673081 | 164887769518 | success |
+
+`frontier-watch` 自身 selftest：run `53160325291` @ `e3d8eb9528`，job `164619197026`，11 步全 success，含 `protocol_check.py self-test`（151 assertions）。
+
+**这一层证据比第 3 节的 tree 核验更强。** tree 核验拿远端路径集合做字符串比对；CI 里 `--repo .` 指向真 checkout 出来的工作树，`os.path.exists` 在真实文件系统上跑。两个证据各自成立：tree 核验证明登记正确，CI 绿证明门禁在真实仓里能跑通且不误拦。
+
+**证据强度的上限。** job 日志 403，证据只到 run / job / step 级。workflow 把 `exit 1` 转成 `exit 0` 并打 `::warning::`，所以 CI 绿只保证不是 `exit 2`；`pass` 与 `pass_with_warnings` 的区分只能看本地回归（第 5 节）。
