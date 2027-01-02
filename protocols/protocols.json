@@ -1,5 +1,5 @@
 {
- "version": "v0.5.45",
+ "version": "v0.5.46",
  "generated": "2026-12-26",
  "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
  "protocols": [
@@ -1635,7 +1635,28 @@
    "not_landed": "不新增 EV7，不改 `check_agent`，不把 C1–C27 搬进门禁，不改 `eval_validity.py` 与 `protocols/eval.example.json`，13 仓 workflow 不动。依据：13 仓命中 0，任何新检查都只会得到一条永不触发的规则；加字段不解决「声明一致性 vs 声明为真」的结构，只会把缺口从「缺字段」变成「字段填错也不报」。",
    "open_edge": "八条缺口中缺 #1、#2、#3、#4、#5、#7、#8 都是「自述字段无法验真」，机器上无解；缺 #6 的时间保护豁免连严重度都不足（accepted，0 warning）。`kind` 是声明方自选，把评测声明写成 `general` 只吃一条 warning，比写成 `agent_eval` 更容易过闸——这条接缝本轮只量化，未修。",
    "next_trigger": "出现第一条 `agent_eval` claim 进入任一被审计仓的 `protocols/claims.json`（或任一仓文件中出现 `contamination` 块）时，要求该 claim 在 note 里给出 `eval_validity.py --claims` 的输出定位，并把「`agent_eval` 携带 `contamination`/`validation`/`runtime` 块而门禁未判」从无提示升为 blocker，同跑 13 仓全量回归给出逐仓 verdict 差异。在此之前不扩 `check_agent`、不把 C1–C27 搬进门禁。",
-   "ci_impact": "本轮无门禁代码改动，`tools/protocol_check.py` 仍为 v0.4.20（149,994 B，184 断言），13 仓 verdict 不受影响；因 `frontier-watch@main` 有新提交，`toolkit_sha` 会变化，需重跑 13 仓确认 verdict 未变并刷新基线。"
+   "ci_impact": "本轮无门禁代码改动，`tools/protocol_check.py` 仍为 v0.4.20（149,994 B，184 断言），13 仓 verdict 不受影响；因 `frontier-watch@main` 有新提交，`toolkit_sha` 会变化，需重跑 13 仓确认 verdict 未变并刷新基线。",
+   "ci_evidence": {
+    "toolkit_sha": "70af1f04ac",
+    "runs": 13,
+    "readable": 13,
+    "n_claims": 59,
+    "verdict": {
+     "pass": 5,
+     "pass_with_warnings": 8,
+     "fail": 0
+    },
+    "doc_lint": 1,
+    "warnings_total": 16,
+    "ev6_warning": 0,
+    "ev6_note": 1,
+    "baseline_diff_exit": 0,
+    "baseline_notices": [
+     "tool_version v0.4.19 -> v0.4.20",
+     "toolkit_sha -> 70af1f04ac"
+    ],
+    "note": "本轮无门禁代码改动，13 仓 dispatch 全部 success，5/8/0 与 v0.5.44 一致；toolkit_sha 变化只因 frontier-watch main 新增文档提交。artifact 下载首次遇到 WinError 10060（脚本未捕获 URLError），修脚本后重试成功，未静默跳过。"
+   }
   }
  ],
  "quant_claim_forms": {
