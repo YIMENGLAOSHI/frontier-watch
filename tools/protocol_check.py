@@ -90,7 +90,7 @@ def _in_span(line, word):
             return True
     return False
 Z = 1.959963985
-VERSION = "v0.4.18"
+VERSION = "v0.4.19"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 ABSENT_REASON_MIN = 20       # absent date: the claim itself must say why, a repo note does not count
@@ -2526,6 +2526,28 @@ def self_test():
            (lambda r: not r[0] and not r[1] and len(r[2]) == 2)(
                _lg({"protocols_version": "v0.0.1", "zero_claim_reason": "x" * 30}, [{"id": "a"}])))
 
+    _todo_dir = os.path.join(_tf.gettempdir(), "zz_todo_%d" % os.getpid())
+    os.makedirs(_todo_dir, exist_ok=True)
+
+    def _td(body, name="claims-todo.md"):
+        fp = os.path.join(_todo_dir, name)
+        open(fp, "w", encoding="utf-8").write(body)
+        return check_todo(fp)
+
+    expect("EV5a an absent candidate list is silent",
+           check_todo(os.path.join(_todo_dir, "no_such.md"))["notes"] == [])
+    expect("EV5b an unstamped list is flagged stale",
+           bool(_td("本文件由 `frontier-watch/tools/claim_scan.py` 生成。\n")["notes"]))
+    expect("EV5c an older scanner version is flagged stale",
+           (lambda i: i["stale"] is True and i["declared_version"] == "v0.8.2")(
+               _td("本文件由 `frontier-watch/tools/claim_scan.py` **v0.8.2** 生成。\n")))
+    expect("EV5d the current scanner version is silent",
+           (lambda i: i["stale"] is False and i["notes"] == [])(
+               _td("本文件由 `frontier-watch/tools/claim_scan.py` **%s** 生成。\n" % SCANNER_VERSION)))
+    expect("EV5e a newer scanner version is reported, not blocked",
+           (lambda i: i["stale"] is False and bool(i["notes"]))(
+               _td("本文件由 `frontier-watch/tools/claim_scan.py` **v9.9.9** 生成。\n")))
+
     def _lint_case(body, name="doc.md"):
         with _tf.TemporaryDirectory() as _ld:
             fp = os.path.join(_ld, name)
@@ -2558,6 +2580,10 @@ def self_test():
 
 
 ZERO_CLAIM_MIN_REASON = 20
+# The scanner version this gate expects for protocols/claims-todo.md. Bumped in lockstep
+# with tools/claim_scan.py; kept as a literal so the gate never shells out to the scanner.
+SCANNER_VERSION = "v0.8.3"
+TODO_VERSION_RE = re.compile(r"claim_scan\.py`?\s*\*{0,2}(v\d+\.\d+\.\d+)")
 # Ledger self-declared judgement-set version: checked for parseability and ordering only,
 # never required to equal the running gate.
 DECL_VERSION_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
@@ -2568,6 +2594,44 @@ def _ver_tuple(s):
     if not mt:
         return None
     return tuple(int(x) for x in mt.groups())
+
+
+def check_todo(path, expected=None):
+    """A candidate list that does not name the rules that produced it cannot be told
+    apart from one produced by older, narrower rules. v0.8.2 widened the candidate set
+    on these 13 repos from 131 to 160; a list generated before that simply omits 29
+    candidates, and a number that is not on the list cannot be reviewed.
+
+    Notes only, never warnings: the list is an input to registration, not a verdict, and
+    marking every stale list would turn five passing repos yellow for the same reason.
+    """
+    expected = expected or SCANNER_VERSION
+    info = {"file": path, "exists": False, "declared_version": None,
+            "expected_version": expected, "stale": None, "notes": []}
+    if not path or not os.path.exists(path):
+        return info
+    info["exists"] = True
+    try:
+        txt = open(path, encoding="utf-8", errors="replace").read()
+    except Exception:
+        return info
+    mt = TODO_VERSION_RE.search(txt)
+    if not mt:
+        info["stale"] = True
+        info["notes"].append("claims-todo.md does not name the claim_scan version that produced it: an unstamped list is indistinguishable from one produced by older rules, and the candidates only newer rules catch are missing without a trace")
+        return info
+    dec = mt.group(1)
+    info["declared_version"] = dec
+    dt, et = _ver_tuple(dec), _ver_tuple(expected)
+    if dt and et and dt < et:
+        info["stale"] = True
+        info["notes"].append("claims-todo.md was produced by claim_scan %s, current is %s: anything only the newer rules catch is not on the list, so a review of it reviews an incomplete candidate set" % (dec, expected))
+    elif dt and et and dt > et:
+        info["stale"] = False
+        info["notes"].append("claims-todo.md names claim_scan %s, newer than the %s this gate was built against: the gate cannot vouch for rules it does not know" % (dec, expected))
+    else:
+        info["stale"] = False
+    return info
 
 
 def check_ledger(data, claims, path):
@@ -2655,6 +2719,8 @@ def main():
     # ledger turned the gate green and nothing downstream could tell it had happened. Every other
     # bypass in this tool leaves a record (OBS-006, OBS-010); this one left none (OBS-016).
     ledger_blockers, ledger_warns, ledger_notes = check_ledger(data, claims, args.claims)
+    _todo_info = check_todo(os.path.join(args.repo, "protocols", "claims-todo.md")
+                            if args.repo else None)
     _ledger_dev = data.get("protocols_version") if isinstance(data, dict) else None
     _ledger_dt, _ledger_tt = _ver_tuple(_ledger_dev), _ver_tuple(VERSION)
     _ledger_lag = bool(_ledger_dt and _ledger_tt and _ledger_dt < _ledger_tt)
@@ -2708,6 +2774,7 @@ def main():
                       "version_lag": _ledger_lag,
                       "blockers": ledger_blockers, "warnings": ledger_warns,
                       "notes": ledger_notes},
+           "claims_todo": _todo_info,
            "coarse_source_date_claims": coarse,
            "doc_lint": [{"file": f, "line": l, "phrase": p, "kind": k} for f, l, p, k in lint],
            "verdict": {0: "pass", 1: "pass_with_warnings", 2: "fail"}[worst]}
@@ -2740,6 +2807,12 @@ def main():
                 print("    warning: " + _lg_w)
             for _lg_n in ledger_notes:
                 print("    note:    " + _lg_n)
+        if _todo_info["exists"]:
+            print("\nclaims-todo (%s): scanner %s (gate expects %s)"
+                  % (_todo_info["file"], _todo_info["declared_version"] or "unstated",
+                     _todo_info["expected_version"]))
+            for _td_n in _todo_info["notes"]:
+                print("    note:    " + _td_n)
         print("\nverdict: " + out["verdict"])
     return worst
 
