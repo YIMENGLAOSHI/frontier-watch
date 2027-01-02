@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.34",
+  "version": "v0.5.35",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -658,7 +658,7 @@
       "tools/repro_bounds.py",
       "tools/passk_interval.py"
     ],
-    "version": "v0.4.16",
+    "version": "v0.4.17",
     "verdict_artifact": {
       "artifact_name": "protocol-gate-result",
       "files": [
@@ -1338,6 +1338,22 @@
       "regression": "13 仓最小镜像两版对跑，逐仓 verdict 与逐条 status 一致 12/13，唯一变化是 hopto-audit pass -> pass_with_warnings（EV3.5）。分布 pass 7 / pass_with_warnings 5 / fail 1 -> pass 6 / pass_with_warnings 6 / fail 1。本地镜像只含被引用的 evidence 文件，materials-ria-audit 本地两版均 fail 而 CI 为 pass_with_warnings，故一致数只用于两版对比，不代表 CI 判定。",
       "open_edge": "EV3 只检查台账存在且有理由，不检查理由是否真实：hopto-audit 的理由指向 external/PREREGISTRATION.md，本轮未解析该文件核对「确实无实测结果」。20 字符门槛沿用 source_date_absent_reason 的经验值，不是测出来的判别力，挡得住「无」「N/A」「待补」，挡不住一句 20 字的敷衍。zero_claim_reason 被用作时态记录时只给 note，不判断该记录是否与台账历史一致——那需要读 git 历史，门禁当前不读。",
       "next_trigger": "出现一条理由为真但不成立的实例（具体形态：zero_claim_reason 声称「证据里没有该数字」，而该仓 evidence 指向的文件里明写该数字与其来源日期，须给出仓 / 文件 / 行号）时，才把理由与证据文本做交叉校验，并同跑 13 仓全量回归给出逐仓 verdict 差异；在此之前只做存在性与长度检查。"
+    },
+    {
+      "id": "OBS-017",
+      "title": "措辞检查的八词表对中文实际写法判别力为 0",
+      "doc": "docs/122-doc-lint-discrimination.md",
+      "date": "2027-01-02",
+      "status": "landed",
+      "mechanism": "`doc_lint` 用八词表（显著提升／大幅提升／基本成立／大致可靠／已验证／毋庸置疑／业界领先／完全解决）扫描「无来源的绝对化断言」，命中记 warning。13 仓 CI 实际产出 8 条存量告警，全部落在同一个词「已验证」上，逐条读原文后发现没有任何一条是无来源的结论宣称：3 条是否定或禁止用法（「不得当已验证能力引用」「不可当已验证能力」），2 条是引用被审计对象原文或预注册原文，2 条把来源以行内代码路径或 `file:line` 写在同一条，1 条修饰内部对象（「已验证但未满足的告警」）。判别力 0/8。",
+      "distinct_from": "与 OBS-014 同类但更极端：OBS-014 的内容级检查 50/50 可定位、真实矛盾 0，仍有 16 条 weak 可以逐条定位到错位位置，说明检查方向对、阈值偏松；本条连一条真命中都没有。与 OBS-015 方向相反：那条是文档声称某个字段或检查存在、实测零存在，检查找不到对象；本条是检查找到了 8 个对象、8 个全判错。",
+      "real_forms": "8 条逐条（回放方式：从 GitHub 拉回 7 个文件真实原文，以 `lint_docs(root)` 直接调用，不依赖 claims 校验）。`solid-state-audit/PROTOCOLS.md:50`「5.4 已验证但未满足的告警不靠放宽格式消除」——修饰内部对象，非结论宣称，保留。`medimaging-audit/protocols/claims-todo.md:46`「C-M1 已验证测量链（PC 0.64% / DE 1.5% / EIG 不可分，负对照 20/20）」——表格行引用被审计对象原文，来源即同行第一列 `external/PREREGISTRATION.md:37`。`medimaging-audit/external/PREREGISTRATION.md:37`——预注册原文本身。`materials-ria-audit/README.md:51`「## L0 · 已验证锚点图谱（`registry/anchors.json`）」——来源以行内代码路径给出。`materials-ria-audit/README.md:72`「核验\"这些 flag 确由此套已验证锚点得出\"」——整句在引号内，是提及。`hopto-audit/README.md:20`「不得当已验证能力引用（G4 缺口确认）」——否定。`hopto-audit/docs/审计方法.md:11`「J2 场景外推（主张场景超出证据覆盖）→ 不可当已验证能力」——否定。`hopto-audit/docs/RESULTS.md:13`「该主张不得当已验证能力引用，与立项书 G4 验证缺口一致」——否定。",
+      "why_not_built": "三条替代方案都被实测否掉。①「删掉『已验证』一词」：该词在正确写法里不可缺（「不得当已验证能力引用」本身就是正确表述），删词等于放弃对绝对化断言的全部检查。②「让作者改文档」：`medimaging-audit/external/PREREGISTRATION.md` 是预注册原文，改它等于篡改预注册；`hopto-audit` 三处是否定句，把否定句改掉会把正确的禁止性表述改成错的。③「只排除否定词」：只能消掉 3 条，剩 5 条仍误报，信噪比不足以让维护者继续信任这条检查。",
+      "resolution_done": "v0.4.17 落地四类排除：①否定语境——该词前 8 字窗口内出现「不得／不可／不能／禁止／不应／不宜／勿／称不上／算不上／不是」即不判；②整句引号——该词落在 4 字符以上的引号对内视为提及；③行内代码路径——同一行原文含反引号包裹的 `*.json`／`*.csv`／`*.md`／`*.py`／`*.txt`／`*.yml` 即视为给出来源；④`file:line` 引用——同一行含 `<path>:<数字>` 即视为给出来源。另加文件级跳过：路径含 `prereg`（不区分大小写）的文档整体不审，理由是预注册是被审计对象而非审计产出。自检 159 → 167 断言。",
+      "variation": "构造 8 个用例两版对跑：无来源断言（「这个方案已验证。」）仍命中；无来源断言（「该方案带来显著提升。」）仍命中；否定句（「该主张不得当已验证能力引用。」）不命中；代码路径（「## 已验证锚点图谱（`registry/anchors.json`）」）不命中；`file:line`（「| `docs/x.md:12` | C 已验证测量链 |」）不命中；整句引号（'核验\"这些确由已验证锚点得出\"'）不命中；预注册文件（`external/PREREGISTRATION.md` 内容含「C-M1 已验证测量链」）不命中；单词引号（「术语表：「已验证」属于禁用措辞。」）沿用既有规则不命中。即真告警召回未受影响。",
+      "regression": "13 仓真实原文回放：v0.4.16 在 7 个文件上复现 8/8 告警位置，与 13 仓 CI artifact 的 `doc_lint` 明细逐条一致，说明回放路径可信；v0.4.17 在同一批原文上命中 1 条（`solid-state-audit/PROTOCOLS.md:50`），新增 0 条。13 仓本地镜像逐仓 verdict 两版一致 13/13，分布均为 `pass` 6 / `pass_with_warnings` 6 / `fail` 1（本地镜像只含被引用 evidence 文件，不含 README，故 `doc_lint` 恒为 0，只用于 verdict 对比）。",
+      "residual": "保留的 1 条：`solid-state-audit/PROTOCOLS.md:50`「5.4 已验证但未满足的告警不靠放宽格式消除」。判断依据：该句的「已验证」缺少被修饰对象的具体所指（哪些告警已验证、依据是什么都没写），要求作者补一句是合理的，工具不应为它放宽。这条保留即证明 v0.4.17 不是把告警清零，而是把 8 条噪音压成 1 条需要人改的真问题。",
+      "next_trigger": "出现「给了来源但来源本身不成立」（如路径指向的文件不存在、`file:line` 超出该文件行数）或「真无来源断言被新排除规则漏过」的实例，才继续改这一层；或八词表中其余七词首次在 13 仓真实命中。"
     }
   ],
   "quant_claim_forms": {
