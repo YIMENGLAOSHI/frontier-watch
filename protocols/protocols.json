@@ -1,5 +1,5 @@
 {
- "version": "v0.5.44",
+ "version": "v0.5.45",
  "generated": "2026-12-26",
  "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
  "protocols": [
@@ -1584,6 +1584,58 @@
     "what": "第 22 行原文保留（当时解读的记录），其下加撤回标记：点名 claim id、claim_status: unaccepted、簇稳健 se_diff/z/p、指向 results/CLUSTER_ROBUST.md",
     "after": "run 53289854503 success：EV6 由 warning 变 note，该仓告警 5 -> 4，verdict 仍 pass_with_warnings，n_claims 6、doc_lint 0 未变，基线差分无 drift"
    }
+  },
+  {
+   "id": "OBS-023",
+   "status": "recorded",
+   "title": "EVAL-005 的八条已知缺口可逐条复跑，而门禁里的评测臂从未被真实数据触发",
+   "doc": "docs/128-eval005-gap-probes.md",
+   "date": "2027-01-02",
+   "mechanism": "`docs/102` §6 把 v0.4.0 的边界写成八条缺口，但不是可复跑的判定。本轮给每条做定点探针：合规样例只改一个字段，看工具判不判。八条全部复现——`method_limit` 写 6 个汉字（`没有边界问题`）即通过，`eval_total_evidence` 填一个自称编造的定位串仍被记为 `backed by evidence`，`method_union_coverage` 每支填满 `eval_total` 即通过，`zero_detection_meaning` 的「方法适用」由声明方自述，时间保护路径上编造日期出处连 warning 都不产生（verdict 仍 `accepted`），语义级方法写同样的空话也通过。同一轮量到另一侧：13 仓 59 条 claim 中 `kind=agent_eval` 0 条，13 仓 274 个文本文件里 `contamination`/`method_limit`/`eval_total_evidence`/`zero_detection_meaning`/`runtime_retrieval`/`eval_validity` 各 0 处，13/13 仓 workflow 只调 `protocol_check.py`，`eval_validity.py` 只在 `frontier-watch/selftest.yml` 里跑离线自测。于是门禁侧的 EVAL-005 只剩 `check_agent()`：11 个必填字段 + 8 类算术，且由 `kind == \"agent_eval\"` 一个字符串唯一触发。探针 A1 证明该臂一旦被触发会放行 `eval_validity` 判死的声明：`example-ngram-no-limit` 补上数值字段后，门禁 `verdict=pass`、`status=supported`、0 warning，同一份 JSON 在 `eval_validity` 下是 `unaccepted`（3 条 blocker）。",
+   "distinct_from": "与 OBS-018 同族不同层：那一条是「字段有值、没有读者」，本条是「工具判得动、没有入口」——`eval_validity.py` 有 27 条判据和 111 条离线断言，却没有任何 CI 步骤把它指向被审计仓。与 OBS-014 不同：那条问证据里有没有 claim 登记的那个数，本条问声明本身能不能被判成真。与 OBS-015 相邻但不重合：本轮顺带核到文档与代码的严重度差异（docs/102 写 C26「只警告」，实测给了编造出处时只有 note 没有 warning，方向是文档比代码更严），处置是修文档表述，不改代码。",
+   "real_forms": "8 条缺口：7 条有探针判定，第 8 条（C24 方法适用性粗分类）由同一探针的机制解释，无独立判定。合规外观成本：缺 #1 需 6 个汉字；缺 #2/#5 需一个定位样式的串；缺 #3 需把每支填成 `eval_total`；缺 #6 只需一个含「官方」字样的串。门禁侧：`agent_eval` 0/59；`protocol_check.py` 中 `eval_validity` 出现 0 次；13/13 workflow 2,302 B 一致，`eval_validity` 出现 0 次。",
+   "probes": {
+    "A1_agent_eval": {
+     "gate": "pass / supported / 0 blocker 0 warning",
+     "eval_validity": "unaccepted / 3 blocker"
+    },
+    "A2_quant_claim": {
+     "gate": "fail（拦 reconciled/can_be_quoted/source_date，与评测无关）"
+    },
+    "A3_general": {
+     "gate": "pass_with_warnings（唯一 warning: no protocol applies）"
+    },
+    "gap1": {
+     "probe": "method_limits 两支都写「没有边界问题」",
+     "verdict": "provisional，0 blocker",
+     "control": "写「无」→ unaccepted（占位符表）"
+    },
+    "gap2": {
+     "probe": "eval_total_evidence = 「README 表 7 第 4 行（编造，实际不存在）」",
+     "verdict": "provisional",
+     "note": "工具 note 原文把编造串标为 backed by evidence"
+    },
+    "gap3": {
+     "probe": "method_union_coverage 两支各 1055 = eval_total",
+     "verdict": "provisional"
+    },
+    "gap4": {
+     "probe": "zero_detection_meaning=true_zero",
+     "verdict": "provisional"
+    },
+    "gap6": {
+     "probe": "纯 time_split 的 eval_date_evidence 换成编造串",
+     "verdict": "accepted，0 warning"
+    },
+    "gap7_8": {
+     "probe": "methods=[model_based] + method_limits 空话",
+     "verdict": "provisional"
+    }
+   },
+   "not_landed": "不新增 EV7，不改 `check_agent`，不把 C1–C27 搬进门禁，不改 `eval_validity.py` 与 `protocols/eval.example.json`，13 仓 workflow 不动。依据：13 仓命中 0，任何新检查都只会得到一条永不触发的规则；加字段不解决「声明一致性 vs 声明为真」的结构，只会把缺口从「缺字段」变成「字段填错也不报」。",
+   "open_edge": "八条缺口中缺 #1、#2、#3、#4、#5、#7、#8 都是「自述字段无法验真」，机器上无解；缺 #6 的时间保护豁免连严重度都不足（accepted，0 warning）。`kind` 是声明方自选，把评测声明写成 `general` 只吃一条 warning，比写成 `agent_eval` 更容易过闸——这条接缝本轮只量化，未修。",
+   "next_trigger": "出现第一条 `agent_eval` claim 进入任一被审计仓的 `protocols/claims.json`（或任一仓文件中出现 `contamination` 块）时，要求该 claim 在 note 里给出 `eval_validity.py --claims` 的输出定位，并把「`agent_eval` 携带 `contamination`/`validation`/`runtime` 块而门禁未判」从无提示升为 blocker，同跑 13 仓全量回归给出逐仓 verdict 差异。在此之前不扩 `check_agent`、不把 C1–C27 搬进门禁。",
+   "ci_impact": "本轮无门禁代码改动，`tools/protocol_check.py` 仍为 v0.4.20（149,994 B，184 断言），13 仓 verdict 不受影响；因 `frontier-watch@main` 有新提交，`toolkit_sha` 会变化，需重跑 13 仓确认 verdict 未变并刷新基线。"
   }
  ],
  "quant_claim_forms": {
