@@ -1,0 +1,151 @@
+{
+ "version": "v0.1.0",
+ "date": "2027-01-02",
+ "repos": {
+  "surgical-robot-audit": {
+   "verdict": "pass",
+   "n_claims": 2,
+   "doc_lint": [],
+   "tool_version": "v0.4.19",
+   "claims_todo": "v0.8.3",
+   "version_lag": true,
+   "exit_code": "0",
+   "toolkit_sha": "f5bf81e2f4",
+   "run": 53277729836
+  },
+  "solid-state-audit": {
+   "verdict": "pass_with_warnings",
+   "n_claims": 11,
+   "doc_lint": [
+    "PROTOCOLS.md:50"
+   ],
+   "tool_version": "v0.4.19",
+   "claims_todo": "v0.8.3",
+   "version_lag": true,
+   "exit_code": "1",
+   "toolkit_sha": "4c4179cb48",
+   "run": 53271137565
+  },
+  "semi-equip-audit": {
+   "verdict": "pass_with_warnings",
+   "n_claims": 1,
+   "doc_lint": [],
+   "tool_version": "v0.4.19",
+   "claims_todo": "v0.8.3",
+   "version_lag": true,
+   "exit_code": "1",
+   "toolkit_sha": "4c4179cb48",
+   "run": 53271140326
+  },
+  "seam-audit": {
+   "verdict": "pass",
+   "n_claims": 3,
+   "doc_lint": [],
+   "tool_version": "v0.4.19",
+   "claims_todo": "v0.8.3",
+   "version_lag": true,
+   "exit_code": "0",
+   "toolkit_sha": "4c4179cb48",
+   "run": 53271143427
+  },
+  "minilidar-supply-audit": {
+   "verdict": "pass",
+   "n_claims": 4,
+   "doc_lint": [],
+   "tool_version": "v0.4.19",
+   "claims_todo": "v0.8.3",
+   "version_lag": true,
+   "exit_code": "0",
+   "toolkit_sha": "4c4179cb48",
+   "run": 53271146812
+  },
+  "medimaging-audit": {
+   "verdict": "pass_with_warnings",
+   "n_claims": 9,
+   "doc_lint": [],
+   "tool_version": "v0.4.19",
+   "claims_todo": "v0.8.3",
+   "version_lag": true,
+   "exit_code": "1",
+   "toolkit_sha": "4c4179cb48",
+   "run": 53271149727
+  },
+  "materials-ria-audit": {
+   "verdict": "pass_with_warnings",
+   "n_claims": 6,
+   "doc_lint": [],
+   "tool_version": "v0.4.19",
+   "claims_todo": "v0.8.3",
+   "version_lag": true,
+   "exit_code": "1",
+   "toolkit_sha": "4c4179cb48",
+   "run": 53271153613
+  },
+  "leo-constellation-audit": {
+   "verdict": "pass_with_warnings",
+   "n_claims": 4,
+   "doc_lint": [],
+   "tool_version": "v0.4.19",
+   "claims_todo": "v0.8.3",
+   "version_lag": true,
+   "exit_code": "1",
+   "toolkit_sha": "4c4179cb48",
+   "run": 53271156172
+  },
+  "hopto-audit": {
+   "verdict": "pass_with_warnings",
+   "n_claims": 0,
+   "doc_lint": [],
+   "tool_version": "v0.4.19",
+   "claims_todo": "v0.8.3",
+   "version_lag": true,
+   "exit_code": "1",
+   "toolkit_sha": "f5bf81e2f4",
+   "run": 53277732861
+  },
+  "evtol-cost-audit": {
+   "verdict": "pass",
+   "n_claims": 3,
+   "doc_lint": [],
+   "tool_version": "v0.4.19",
+   "claims_todo": "v0.8.3",
+   "version_lag": true,
+   "exit_code": "0",
+   "toolkit_sha": "4c4179cb48",
+   "run": 53271161773
+  },
+  "eda-coverage-audit": {
+   "verdict": "pass",
+   "n_claims": 2,
+   "doc_lint": [],
+   "tool_version": "v0.4.19",
+   "claims_todo": "v0.8.3",
+   "version_lag": true,
+   "exit_code": "0",
+   "toolkit_sha": "4c4179cb48",
+   "run": 53271164340
+  },
+  "cavegs-audit": {
+   "verdict": "pass_with_warnings",
+   "n_claims": 5,
+   "doc_lint": [],
+   "tool_version": "v0.4.19",
+   "claims_todo": "v0.8.3",
+   "version_lag": true,
+   "exit_code": "1",
+   "toolkit_sha": "4c4179cb48",
+   "run": 53271168153
+  },
+  "ai-compute-audit": {
+   "verdict": "pass_with_warnings",
+   "n_claims": 9,
+   "doc_lint": [],
+   "tool_version": "v0.4.19",
+   "claims_todo": "v0.8.3",
+   "version_lag": true,
+   "exit_code": "1",
+   "toolkit_sha": "4c4179cb48",
+   "run": 53271170564
+  }
+ }
+}
