@@ -1,3 +1,23 @@
+## 2027-01-02 — 协议索引 v0.5.33 ／ protocol_check v0.4.16：台账消失也是一种通过
+
+> 协议索引 v0.5.32 → v0.5.33；`tools/protocol_check.py` v0.4.15 → v0.4.16。
+
+**这一版补的不是统计判别力，是一条不留痕迹的绕过。** v0.4.15 读取台账只有 `if os.path.exists(args.claims)`：文件不存在或 `claims: []` 时 `claims=[]`，`n_claims=0`、`results=[]`、`verdict=pass`、退出码 0，既无 blocker 也无 warning。也就是说 `git rm protocols/claims.json` 一执行，CI 就绿，而 `n_claims`、`results`、`verdict` 三个字段全都看不出这件事发生过。此前记的 `OBS-006`、`OBS-010` 都是"删声明可退回旧形态"，退回后至少留一处字段缺失可查；这一条连痕迹都没有，台账消失本身就是"干净"。
+
+**先普查，再决定。** 13 仓远端 `main` 逐仓拉回：claim 总数 59，缺 `claims.json` 的仓 0，`claims` 为空的仓 1（`hopto-audit`，带 73 字符 `zero_claim_reason`，写"empty by evidence, not by omission"），非空台账仍带 `zero_claim_reason` 的仓 1（`semi-equip-audit`，1 条 `kind=general` claim、理由 330 字符，开头写明"曾经为空，现为 1 条"）。
+
+**这条普查直接否掉了一个看起来最自然的检查。** "有理由 + 非空台账 = 自相矛盾 → blocker"会否掉 `semi-equip-audit` 那条记录——它是把该字段当成带时间轴的说明在用，写的是正确的。工具对 `independence.unknown_reason` 与 `n_units` 并存之所以能直接 blocker，是因为那两个字段描述同一时点的同一对象；`zero_claim_reason` 的实际用法不是这样。
+
+**改动。** EV3 六条：`claims` 文件不存在 → blocker；`claims` 非 list → blocker；0 条且无 `zero_claim_reason` → blocker；0 条且理由 `strip` 后 < 20 字符 → blocker；0 条且理由 ≥ 20 字符 → **warning**（保持可见，不算通过）；非空台账带理由 → note（记为历史状态，不阻断）。20 字符门槛沿用 `source_date_absent_reason` 的取值，不为这一条另立标准。JSON 新增顶层 `ledger` 字段，既有键不变。自检 151 → 159 断言。
+
+**变异。** 用真实台账构造四种绕过，两版对跑：正常仓 `claims: []` 不给理由 `pass`→`fail`；正常仓删 `claims.json` `pass`→`fail`；零台账仓删理由 `pass`→`fail`；零台账仓理由写"无"（1 字符）`pass`→`fail`。合规零台账 `pass`→`pass_with_warnings`（本版意图之内），正常仓原样两版均 `pass`（零回归）。
+
+**回归 12 / 13，唯一变化是它自己。** 13 仓最小镜像两版对跑，逐仓 `verdict` 与逐条 `status` 一致 12/13，差异只有 `hopto-audit` 从 `pass` 变 `pass_with_warnings`（EV3.5 让它可见）。分布 `pass 7 / pass_with_warnings 5 / fail 1` → `pass 6 / pass_with_warnings 6 / fail 1`。口径要说清：最小镜像只含被 claim 引用的 evidence 文件，`materials-ria-audit` 本地两版都 `fail`（缺 `results/` 下被引用的产物）而 CI 上是 `pass_with_warnings`，所以"一致 12/13"只用于两版对比，不等于 CI 判定。
+
+**顺带把 CI 证据从 job 级抬到 verdict 级。** 13 仓 `protocols.yml` 改为门禁以 `--json` 把完整结果写入 `gate-out/protocol-gate.json`，落 `exit-code.txt` 与 `toolkit-sha.txt`（`git -C .frontier-watch rev-parse HEAD`），写 `$GITHUB_STEP_SUMMARY`，并以 `upload-artifact@v4`（`if: always()`）上传。门禁判定逻辑与 `exit 1 → 0` 的转换一字未动。13 仓逐字节回读全部 MATCH。v0.4.15 下已读回 8 仓真实 `verdict`：`pass` 3 仓（`surgical-robot-audit`、`evtol-cost-audit`、`eda-coverage-audit`）、`pass_with_warnings` 5 仓（`medimaging-audit`、`materials-ria-audit`、`leo-constellation-audit`、`cavegs-audit`、`hopto-audit`），`toolkit HEAD` 均为 `98cf2af47b`。
+
+**边界，不写成已验证。** EV3 只查台账存在且有理由，不查理由真假：`hopto-audit` 的理由指向 `external/PREREGISTRATION.md`，本轮没解析该文件核对"确实无实测结果"，与 `OBS-004`、`OBS-012` 同一条边界。20 字符是沿用值，不是测出来的判别力。artifact 解决"读得到 verdict"，不解决"verdict 一定正确"。
+
 ## 2027-01-02 — 协议索引 v0.5.32：数值信号在台账侧的真实形态，单位不承载对象身份
 
 > 协议索引 v0.5.31 → v0.5.32；`tools/protocol_check.py` 仍为 v0.4.15，**本轮无代码改动**。
