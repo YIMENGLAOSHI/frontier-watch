@@ -90,7 +90,7 @@ def _in_span(line, word):
             return True
     return False
 Z = 1.959963985
-VERSION = "v0.4.17"
+VERSION = "v0.4.18"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 ABSENT_REASON_MIN = 20       # absent date: the claim itself must say why, a repo note does not count
@@ -2510,6 +2510,22 @@ def self_test():
     expect("EV3h a non-empty ledger without a reason is silent",
            _lg({}, [{"id": "a"}]) == ([], [], []))
 
+    expect("EV4a a ledger declaring the current version is silent",
+           _lg({"protocols_version": VERSION}, [{"id": "a"}]) == ([], [], []))
+    expect("EV4b an older declared version is a note, not a warning",
+           (lambda r: not r[0] and not r[1] and bool(r[2]))(
+               _lg({"protocols_version": "v0.0.1"}, [{"id": "a"}])))
+    expect("EV4c a future declared version blocks",
+           b(_lg({"protocols_version": "v9.9.9"}, [{"id": "a"}]), "newer than the gate"))
+    expect("EV4d an unparseable declared version warns",
+           (lambda r: not r[0] and bool(r[1]))(
+               _lg({"protocols_version": "0.4.2"}, [{"id": "a"}])))
+    expect("EV4e an absent declared version is silent",
+           _lg({}, [{"id": "a"}]) == ([], [], []))
+    expect("EV4f a lag note coexists with the empty-ledger reason note",
+           (lambda r: not r[0] and not r[1] and len(r[2]) == 2)(
+               _lg({"protocols_version": "v0.0.1", "zero_claim_reason": "x" * 30}, [{"id": "a"}])))
+
     def _lint_case(body, name="doc.md"):
         with _tf.TemporaryDirectory() as _ld:
             fp = os.path.join(_ld, name)
@@ -2542,6 +2558,16 @@ def self_test():
 
 
 ZERO_CLAIM_MIN_REASON = 20
+# Ledger self-declared judgement-set version: checked for parseability and ordering only,
+# never required to equal the running gate.
+DECL_VERSION_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+
+
+def _ver_tuple(s):
+    mt = DECL_VERSION_RE.match(str("" if s is None else s).strip())
+    if not mt:
+        return None
+    return tuple(int(x) for x in mt.groups())
 
 
 def check_ledger(data, claims, path):
@@ -2566,6 +2592,16 @@ def check_ledger(data, claims, path):
         blockers.append("claims must be a list, got %s: the ledger cannot be enumerated"
                         % type(claims).__name__)
         return blockers, warns, notes
+    _dv = data.get("protocols_version") if isinstance(data, dict) else None
+    if _dv is not None:
+        _dt = _ver_tuple(_dv)
+        _tt = _ver_tuple(VERSION)
+        if _dt is None:
+            warns.append("protocols_version=%r is not vX.Y.Z: the field records which judgement set the ledger was written against, and an unparseable value cannot be tied to any of them" % (_dv,))
+        elif _tt is not None and _dt > _tt:
+            blockers.append("protocols_version=%s claims a judgement set newer than the gate itself (%s): a ledger cannot be read against checks that do not exist yet" % (_dv, VERSION))
+        elif _tt is not None and _dt < _tt:
+            notes.append("protocols_version=%s is older than the gate (%s): the ledger was written for older checks, and every check added after %s applies only where its own fields are declared" % (_dv, VERSION, _dv))
     reason = data.get("zero_claim_reason") if isinstance(data, dict) else None
     if claims:
         if reason is not None:
@@ -2619,6 +2655,9 @@ def main():
     # ledger turned the gate green and nothing downstream could tell it had happened. Every other
     # bypass in this tool leaves a record (OBS-006, OBS-010); this one left none (OBS-016).
     ledger_blockers, ledger_warns, ledger_notes = check_ledger(data, claims, args.claims)
+    _ledger_dev = data.get("protocols_version") if isinstance(data, dict) else None
+    _ledger_dt, _ledger_tt = _ver_tuple(_ledger_dev), _ver_tuple(VERSION)
+    _ledger_lag = bool(_ledger_dt and _ledger_tt and _ledger_dt < _ledger_tt)
     if ledger_blockers:
         worst = max(worst, 2)
     elif ledger_warns:
@@ -2665,6 +2704,8 @@ def main():
            "results": results,
            "ledger": {"file": args.claims, "exists": os.path.exists(args.claims),
                       "n_claims": len(claims),
+                      "declared_version": _ledger_dev, "tool_version": VERSION,
+                      "version_lag": _ledger_lag,
                       "blockers": ledger_blockers, "warnings": ledger_warns,
                       "notes": ledger_notes},
            "coarse_source_date_claims": coarse,
@@ -2691,6 +2732,8 @@ def main():
                 print("    %s:%d  '%s' without source (%s)" % (f, l, p, k))
         if ledger_blockers or ledger_warns or ledger_notes:
             print("\nledger (%s): %d claims" % (args.claims, len(claims)))
+            if _ledger_dev is not None:
+                print("    declared version: %s (gate %s%s)" % (_ledger_dev, VERSION, ", lagging" if _ledger_lag else ""))
             for _lg_b in ledger_blockers:
                 print("    blocker: " + _lg_b)
             for _lg_w in ledger_warns:
