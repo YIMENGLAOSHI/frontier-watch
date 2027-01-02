@@ -38,7 +38,7 @@ import os
 import sys
 import tempfile
 
-VERSION = "v0.1.0"
+VERSION = "v0.2.0"
 
 SKIP_DELETE = {"id", "kind"}
 
@@ -148,6 +148,136 @@ def probe_claims(mod, claims_path, repo, docs, tmpdir, max_claims=None):
     return rows, len(claims)
 
 
+# ---------------------------------------------------------------------------
+# Cross-field rules: pairs of fields whose joint state is what the gate judges.
+# Each entry is (code, title, applies(claim) -> bool, [(label, mutate(claim) -> None)]).
+# The `applies` guard keeps a rule from being counted where the claim cannot exercise
+# it; a rule that never applies to real data is a paper rule and must be reported as such.
+# ---------------------------------------------------------------------------
+
+def _swap(d, a, b):
+    d[a], d[b] = d[b], d[a]
+
+
+def _cross_rules():
+    def r1(c):
+        return isinstance(c.get("reconciled"), bool) and isinstance(c.get("can_be_quoted"), bool)
+
+    def r2(c):
+        return c.get("reconciled") is True
+
+    def r3(c):
+        return str(c.get("form") or "").strip().lower() in ("range", "pair")
+
+    def r4(c):
+        return bool(c.get("delta_metric"))
+
+    def r5(c):
+        return "source_date" in c
+
+    def r6(c):
+        return str(c.get("kind")) == "stat_test"
+
+    def r8(c):
+        return (str(c.get("form") or "").strip().lower() == "range"
+                and "lower" in c and "upper" in c)
+
+    return [
+        ("R1", "reconciled / can_be_quoted", r1, [
+            ("reconciled:=False", lambda d: d.__setitem__("reconciled", False)),
+            ("can_be_quoted:=True", lambda d: d.__setitem__("can_be_quoted", True)),
+            ("both:rec=false+quotable=true", lambda d: (d.__setitem__("reconciled", False),
+                                                        d.__setitem__("can_be_quoted", True))),
+        ]),
+        ("R2", "reconciled=true needs dev+tol or derivation", r2, [
+            ("del deviation_pct", lambda d: d.pop("deviation_pct", None)),
+            ("del tolerance_pct", lambda d: d.pop("tolerance_pct", None)),
+            ("del both pct", lambda d: (d.pop("deviation_pct", None), d.pop("tolerance_pct", None))),
+            ("del derivation", lambda d: d.pop("derivation", None)),
+            ("dev>tol", lambda d: d.__setitem__("deviation_pct", abs(d.get("tolerance_pct") or 0) * 3 + 1)),
+        ]),
+        ("R3", "form endpoints / delta recompute", r3, [
+            ("del delta_pct", lambda d: d.pop("delta_pct", None)),
+            ("del delta_formula", lambda d: d.pop("delta_formula", None)),
+            ("delta_formula:=bogus", lambda d: d.__setitem__("delta_formula", "bogus_formula")),
+            ("delta_pct x1.5", lambda d: d.__setitem__("delta_pct",
+                                                       (d.get("delta_pct") or 0) * 1.5 if isinstance(d.get("delta_pct"), (int, float)) else 999)),
+        ]),
+        ("R4", "delta_metric / unit", r4, [
+            ("unit:=''", lambda d: d.__setitem__("unit", "")),
+            ("delta_metric:=xyz", lambda d: d.__setitem__("delta_metric", "xyz")),
+            ("del delta_metric", lambda d: d.pop("delta_metric", None)),
+        ]),
+        ("R5", "source_date / absent_reason", r5, [
+            ("absent_reason:='x'", lambda d: d.__setitem__("source_date_absent_reason", "x")),
+            ("del source_date (keep precision)", lambda d: d.pop("source_date", None)),
+        ]),
+        ("R6", "stat_test pass@k / pass^k / n", r6, [
+            ("del pass_at_k", lambda d: d.pop("pass_at_k", None)),
+            ("del pass_pow_k", lambda d: d.pop("pass_pow_k", None)),
+            ("del n", lambda d: d.pop("n", None)),
+            ("pass_pow_k:=pass_at_k+0.1",
+             lambda d: d.__setitem__("pass_pow_k", (d.get("pass_at_k") or 0) + 0.1)),
+        ]),
+        ("R8", "form=range lower / upper", r8, [
+            ("swap endpoints", lambda d: _swap(d, "lower", "upper")),
+        ]),
+    ]
+
+
+# A value-setting mutant only exercises its rule when the other side of the pair is present;
+# otherwise it changes the claim without reaching the judgement and would be miscounted silent.
+MUTANT_GUARDS = {
+    ("R2", "dev>tol"): lambda c: "deviation_pct" in c and "tolerance_pct" in c,
+    ("R6", "pass_pow_k:=pass_at_k+0.1"): lambda c: isinstance(c.get("pass_at_k"), (int, float))
+                                                 and isinstance(c.get("pass_pow_k"), (int, float)),
+    ("R3", "delta_pct x1.5"): lambda c: isinstance(c.get("delta_pct"), (int, float)),
+    ("R4", "delta_metric:=xyz"): lambda c: "unit" in c,
+}
+
+
+def cross_field_probe(mod, claims_path, repo, docs, tmpdir):
+    """Run the cross-field rule table against one claims file. Returns (rows, n_claims)."""
+    with open(claims_path, encoding="utf-8") as f:
+        doc = json.load(f)
+    claims = doc.get("claims", doc if isinstance(doc, list) else [])
+    base = _run_gate(mod, doc, repo, docs, tmpdir, "xf_base")
+    bmap = {x.get("id"): x for x in (base or {}).get("results", [])}
+    rows = []
+    for idx, c in enumerate(claims):
+        cid = c.get("id")
+        before = bmap.get(cid, {})
+        for code, title, applies, mutants in _cross_rules():
+            try:
+                if not applies(c):
+                    continue
+            except Exception:
+                continue
+            for label, fn in mutants:
+                g = MUTANT_GUARDS.get((code, label))
+                if g is not None:
+                    try:
+                        if not g(c):
+                            continue
+                    except Exception:
+                        continue
+                mutant = copy.deepcopy(doc)
+                try:
+                    fn(mutant["claims"][idx])
+                except Exception:
+                    continue
+                if mutant == doc:
+                    continue      # no-op mutant (field absent / value unchanged): nothing to judge
+                safe = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in label)[:40]
+                out = _run_gate(mod, mutant, repo, docs, tmpdir, "xf_%d_%s_%s" % (idx, code, safe))
+                after = next((y for y in (out or {}).get("results", []) if y.get("id") == cid), None) if out else None
+                verdict, new = _classify(before, after)
+                rows.append({"claim": cid, "rule": code, "rule_title": title, "mutant": label,
+                             "verdict": verdict, "after": (after or {}).get("status"),
+                             "new_msgs": new})
+    return rows, len(claims)
+
+
 def summarize(rows):
     counts = {"blocked": 0, "warned": 0, "noted": 0, "silent": 0, "vanished": 0}
     by_field = {}
@@ -211,6 +341,15 @@ def self_test():
                all(r["verdict"] in ("blocked", "warned", "noted", "silent", "vanished") for r in rows))
         expect("S14 noted mutants carry a message and silent ones do not",
                all(bool(r["new_msgs"]) == (r["verdict"] in ("blocked", "warned", "noted")) for r in rows))
+        with tempfile.TemporaryDirectory() as td2:
+            xrows, xn = cross_field_probe(mod, cp, repo, docs, td2)
+        expect("S15 cross-field mode produces mutants for the fixture",
+               xn == 2 and any(r["rule"] == "R2" for r in xrows))
+        expect("S16 a contradicted deviation is blocked",
+               any(r["rule"] == "R2" and r["mutant"] == "dev>tol" and r["verdict"] == "blocked"
+                   for r in xrows))
+        expect("S17 an inapplicable rule produces no rows",
+               not any(r["rule"] in ("R3", "R8") for r in xrows))
         expect("S12 a missing claims file is a read error, not a crash",
                (lambda: (lambda code: code == 3)(main(["--claims", os.path.join(td, "nope.json")])))())
 
@@ -244,12 +383,53 @@ def run_matrix(mod, root, docs_default=None):
     return out
 
 
+def _tally(rows):
+    by = {}
+    for r in rows:
+        slot = by.setdefault(r["rule"], {"n": 0})
+        slot["n"] += 1
+        slot[r["verdict"]] = slot.get(r["verdict"], 0) + 1
+    return by
+
+
+def cross_field_main(mod, a):
+    if a.matrix:
+        repos = {}
+        for name in sorted(os.listdir(a.matrix)):
+            repo = os.path.join(a.matrix, name)
+            cp = os.path.join(repo, "protocols", "claims.json")
+            if not os.path.exists(cp):
+                continue
+            with tempfile.TemporaryDirectory() as td:
+                rows, n = cross_field_probe(mod, cp, repo, repo, td)
+            repos[name] = {"claims": n, "rows": len(rows), "by_rule": _tally(rows), "result": rows}
+            t = repos[name]["by_rule"]
+            print("%-26s claims=%-3d mutants=%-4d %s"
+                  % (name, n, len(rows),
+                     " ".join("%s:%d" % (k, t[k]["n"]) for k in sorted(t))), flush=True)
+        return {"version": VERSION, "mode": "matrix-cross-field", "repos": repos}
+
+    if not os.path.exists(a.claims):
+        raise SystemExit("READ_FAILED: %s not found" % a.claims)
+    docs = a.docs or os.path.dirname(os.path.abspath(a.claims)) or "."
+    with tempfile.TemporaryDirectory() as td:
+        rows, n = cross_field_probe(mod, a.claims, a.repo, docs, td)
+    t = _tally(rows)
+    print("%d claims, %d cross-field mutants" % (n, len(rows)))
+    for k in sorted(t):
+        print("  %-4s %-40s %s" % (k, "", dict((x, y) for x, y in t[k].items() if x != "n")))
+    return {"version": VERSION, "mode": "single-cross-field", "claims": n,
+            "mutants": len(rows), "by_rule": t, "rows": rows}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Field-level mutation probe for the protocol gate")
     ap.add_argument("--claims")
     ap.add_argument("--repo", default=".")
     ap.add_argument("--docs", default=None)
     ap.add_argument("--matrix", help="directory whose children are repos with protocols/claims.json")
+    ap.add_argument("--cross-field", action="store_true",
+                    help="probe cross-field rule pairs instead of single fields")
     ap.add_argument("--max-claims", type=int, default=None)
     ap.add_argument("--out")
     ap.add_argument("--json", action="store_true")
@@ -267,6 +447,14 @@ def main(argv=None):
         return 3
 
     mod = load_gate()
+    if a.cross_field:
+        data = cross_field_main(mod, a)
+        if a.out:
+            with open(a.out, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=1)
+        if a.json or not a.out:
+            print(json.dumps(data, ensure_ascii=False, indent=1))
+        return 0
     if a.matrix:
         data = {"version": VERSION, "mode": "matrix", "repos": run_matrix(mod, a.matrix)}
     else:
