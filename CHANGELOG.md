@@ -1,3 +1,31 @@
+## 2027-01-02 — 协议索引 v0.5.44：EV6 已进 13 仓 CI，原文已修，告警按设计消失（无代码改动）
+
+> 协议索引 v0.5.43 → v0.5.44；`tools/protocol_check.py` 仍为 v0.4.20，`tools/claim_scan.py` 仍为 v0.8.3，本轮无门禁代码改动，只有实测证据与被审计仓的一处原文修正。
+
+**EV6 在真机上只报一条，报得准。** 13 仓 `workflow_dispatch` 全部 success，`toolkit-sha.txt` 13/13 指向 `504a8ae2d0`，从 `protocol-gate-result` artifact 直读门禁 JSON：
+
+| 项 | v0.4.20 实测 |
+| --- | --- |
+| 可读仓 | 13 / 13（`leo-constellation-audit` 首次列举 artifact 失败 `list_-1`，重读成功，未静默跳过） |
+| claims 合计 | 59 |
+| verdict | `pass` 5 / `pass_with_warnings` 8 / `fail` 0，与基线逐仓一致 |
+| `doc_lint` | 1（`solid-state-audit/PROTOCOLS.md:50`，未变） |
+| 告警合计 | 17 |
+| **EV6 命中** | **1**：`materials-ria-audit` / `laundering-control-underestimates-refuted` |
+| 基线差分 | `verdict_baseline.py` 退出码 0，无 drift；仅 `tool_version` 与 `toolkit_sha` 两类 notice |
+
+**这条告警不是要长期背着的负担，是缺陷坐标。** 处置落在被审计仓，不在门禁里：`results/RETRACTION_LAUNDERING_STUDY.md` 第 22 行原文保留（它是「当时这么解读」的记录，删掉就没法追溯被否的是什么），其下新增撤回标记——点名 claim id `laundering-control-underestimates-refuted`、写明 `claim_status: unaccepted`、给出簇稳健数字（`se_diff=0.026779`、`z=-1.5421`、`p=0.1230`）、指向 `results/CLUSTER_ROBUST.md`。文件 5,484 B → 5,881 B，CRLF 0，commit `42fc5a20c7`，逐字节回读 MATCH。
+
+**改后同一条 claim 报的是 note，不是 warning**（run `53289854503`，success）：
+
+```
+unaccepted is marked in results/RETRACTION_LAUNDERING_STUDY.md, where a reader will see it
+```
+
+该仓告警 5 → 4，verdict 仍 `pass_with_warnings`，`n_claims` 6、`doc_lint` 0 未变，基线差分仍无 drift。**这是这条检查唯一被设计成会消失的方式**：修原文，而不是关检查或降级告警。
+
+**没有动的东西**：门禁代码未改，13 仓 workflow 未改，`protocols/verdict-baseline.json` 未更新（verdict/`n_claims`/`doc_lint` 三者均无变化，无 drift 可记）。`OBS-022.next_trigger` 保持：出现「撤回态 claim 的证据文件被外部引用、且引用方引用的正是被否的那句话」的具体实例，才把 EV6 从 warning 升为 blocker。
+
 ## 2027-01-02 — 协议索引 v0.5.43：撤回只写在台账里，读者看到的原文照旧（新增 EV6）
 
 > 协议索引 v0.5.42 → v0.5.43；`tools/protocol_check.py` v0.4.19 → v0.4.20（149,994 B，184 条断言）；`tools/claim_scan.py` 仍为 v0.8.3。
