@@ -1,5 +1,5 @@
 {
- "version": "v0.5.41",
+ "version": "v0.5.42",
  "generated": "2026-12-26",
  "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
  "protocols": [
@@ -1514,6 +1514,22 @@
    "why_not_built": "本轮不改代码。候选集合没有变，docstring 的 131→160 也是对的，缺的只是日期与文档基线。要补这两行就得升 `claim_scan.py` 到 v0.8.4，而版本常量是清单头字段，13 份清单会随之全部改版本，进而在同一次发布里必须把门禁 `SCANNER_VERSION` 抬到 v0.8.4、重生成并推送 13 份清单、再跑 13 仓 CI 验证 verdict 不变。为两行注释付一整轮发布与 13 次 CI，收益不抵成本；下次扫描器因识别逻辑变更而发版时顺带补上即可。",
    "open_edge": "只验证条数，不验证候选内容等价：v0.8.1 与 v0.8.3 在同一快照上的候选文本未逐条比对，「同一批候选」只在计数意义上成立。t0 快照取「t0 之前最后一个 `main` 提交」，不等于 v0.8.2 作者当时的本地工作副本，若其测量用了未提交改动，131/160 的精确复现即为巧合。文档漂移只覆盖 t0 之后 `main` 上的新增表述，不含 t0 之前的历史与未合并分支。",
    "next_trigger": "出现「用两份不同时点清单的候选数之差作为规则变更证据」的具体实例——须给出两份清单各自的版本与扫描日、差额，以及被该差额影响的结论或对外表述——才把清单头从「版本 + 扫描日」扩展为「版本 + 扫描日 + 文档基线提交」，并让 EV5 从版本比较扩展为基线比较；在此之前版本与日期两行只作信息输出，候选数差额一律要求同状态对照。"
+  },
+  {
+   "id": "OBS-021",
+   "status": "landed",
+   "title": "13 仓的判定结果没有基线：门禁随 main HEAD 漂移，而漂移的唯一记录是散文",
+   "doc": "docs/126-verdict-baseline.md",
+   "date": "2027-01-02",
+   "mechanism": "13 仓 workflow 用 `actions/checkout` 拉 `frontier-watch` 且 `ref: main`（13/13），判定的门禁版本由工具仓 HEAD 决定，不由被判定仓决定；仓内也没有任何位置声明「我被哪一版门禁判定」（0/13，唯一的版本类字段 `protocols_version` 已是 OBS-018 的模板残留）。因此同一份台账、同一份文档、零改动的仓，其 verdict 与告警数可以随工具仓推送而变：v0.4.16→v0.4.17 只改 `doc_lint` 排除规则，13 仓 `doc_lint` 合计即从 8 条降到 1 条，期间没有任何仓被编辑。而这个变化的记录方式是人工逐个读 13 个 artifact、再写进 CHANGELOG 散文表格：本会话 v0.4.15→v0.4.19 共 5 轮、约 65 次人工读数，其中两轮结果只落在 `temp/` 快照里，未入库、无格式约定。「判定是否漂移」本质上是一次差分，需要一个可读的上一端点，而这个端点此前不存在。",
+   "distinct_from": "与此前的版本类观测不同向。OBS-018 是台账声明了一个错版本（错误的值），OBS-019 是清单不写版本（没有值），EV5 读清单戳是检查输入侧；本条的对象是**判定输出侧**：verdict 与告警数没有基线，连值都没地方存。与 OBS-013/016 等证据类观测也不同层：那些问「这条 claim 的依据在不在」，本条问「上一轮这条 claim 被判成什么」，前者是内容问题，后者是时序可比性问题。",
+   "real_forms": "13 仓 `protocols.yml` 全部 `repository: YIMENGLAOSHI/frontier-watch` + `ref: main`，无一固定 commit。`protocols/protocols.json` 的 `ci` 段只记 `adopted_by` 13 个仓名，不记任何仓的 verdict。`frontier-watch` 内 verdict 基线 0 处。历史读数分布：v0.4.18 一轮 13 条在 `temp/verdict_v0418.json`，v0.4.19 一轮 13 条在 `temp/verdict_v0419b/`，两者字段不统一（前者 `doc_lint` 存计数，后者由 artifact 直读），不可直接差分。",
+   "why_not_ci": "读 13 个别的仓的 artifact 需要能读这些仓的 token。放进 CI 就要在 13 个被审计仓的 runner 上挂跨仓只读凭据，风险大于收益。分工改为：CI 只跑 `--self-test`（离线、无网络、无凭据），差分由人手动跑并提交新基线——与 `claim_scan.py`「工具列候选、登记是人决定」的分工同构。",
+   "resolution_done": "新增 `tools/verdict_baseline.py` v0.1.0（15,555 B）与 `protocols/verdict-baseline.json`（13 仓）。工具读每仓最近一次已完成 run 的 `protocol-gate-result` artifact，把门禁 JSON 归约为六个字段与基线差分：`verdict`/`n_claims`/`doc_lint` 变化判 drift，`tool_version`/`claims_todo`/`version_lag`/`toolkit_sha` 变化判 notice。`doc_lint` 以 `file:line` 为标识而非按词：改句子保留词不应读成漂移，同文件换行说明那句话被改写、应重读。读不到的仓不静默跳过，以 `artifact` 字段进 diff、severity 记 `missing`，理由照 v0.8.0 的教训（读取失败与无内容必须可区分）。退出码 0 无漂移 / 1 有 drift / 2 有仓读不到 / 3 用法错误。`--update` 拒绝在任何仓读不到时写基线。",
+   "variation": "变异验证用真实基线跑：把副本改成三个错值（`solid-state-audit` verdict→`pass`、`surgical-robot-audit` n_claims→3、`medimaging-audit` 加一条 lint）外加 `hopto-audit` 门禁版本→v0.4.20，输出 3 drift + 1 notice，分类正确，退出码 1；同基线自比得 `no drift: 13 repos match the baseline`，退出码 0。",
+   "regression": "基线值取的是 v0.4.19 那轮人工读数，逐仓一致：合计 59 claim、`pass` 5 / `pass_with_warnings` 8 / `fail` 0，`doc_lint` 仅 `solid-state-audit/PROTOCOLS.md:50` 一条，清单声明 13/13 为 v0.8.3。工具自测 12 条断言（`--self-test`）离线通过，已接入 `selftest.yml`。",
+   "open_edge": "只比「最近一次有 artifact 的 run」，中间跳过的 run 抖动看不见；`doc_lint` 按 `file:line` 比较，纯排版位移会被判 drift（有意的噪声）；基线人工 `--update` 写入、无签名，作用是让变化可见而非防止变化；基线只覆盖 verdict 侧，不覆盖台账内容，`n_claims` 变化会报 drift 但改动是否合规仍由门禁判。",
+   "next_trigger": "出现「某仓 verdict 在无人察觉的情况下变化、且该变化改变了对外表述或引用」的具体实例——须给出仓、两次 run、两个 verdict 与受影响的结论——才把基线从人工 `--update` 升级为强制门禁：即要求每个仓在 CI 里 pin `frontier-watch` 到具体 commit，并把「门禁版本与本仓声明基线不一致」做成 blocker；在此之前基线只作比对与提示，`ref: main` 保持不变。"
   }
  ],
  "quant_claim_forms": {
