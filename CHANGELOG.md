@@ -1,3 +1,28 @@
+## 2027-01-02 — 协议索引 v0.5.42：13 仓判定结果有了基线（新增 tools/verdict_baseline.py）
+
+> 协议索引 v0.5.41 → v0.5.42；`tools/protocol_check.py` 仍为 v0.4.19，`tools/claim_scan.py` 仍为 v0.8.3；新增 `tools/verdict_baseline.py` v0.1.0（15,555 B）与 `protocols/verdict-baseline.json`（13 仓）。
+
+**13 个仓的 verdict 由 `frontier-watch@main` 决定，不由被判定仓决定。** 工作流一律 `ref: main`（13/13），仓内也没有任何位置声明「我被哪一版门禁判定」（0/13）。所以同一份台账、同一份文档、零改动的仓，其 verdict 与告警数可以随工具仓一次推送而变——v0.4.16→v0.4.17 只改 `doc_lint` 排除规则，13 仓 `doc_lint` 合计即从 8 条降到 1 条，期间没有任何仓被编辑。
+
+**问题不在升级，在记录。** 每次发版，「这次改动有没有动到某个仓的结论」都是人工逐个读 13 个 artifact 得出的，本会话 v0.4.15→v0.4.19 共 5 轮、约 65 次人工读数，其中两轮结果只落在 `temp/` 快照里，字段还不统一。判定是否漂移本质是一次差分，需要一个可读的上一端点，而这个端点此前不存在。artifact 解决「这一次读得到」，不解决「和上一次比」。
+
+**落地：一个工具加一份基线。** `tools/verdict_baseline.py` 读每仓最近一次已完成 run 的 `protocol-gate-result` artifact，把门禁 JSON 归约为六个字段与基线差分：
+
+| 字段 | 变化时 |
+| --- | --- |
+| `verdict` / `n_claims` / `doc_lint` | **drift** |
+| `tool_version` / `claims_todo` / `version_lag` / `toolkit_sha` | notice（解释漂移，本身不是漂移） |
+
+`doc_lint` 以 `file:line` 为标识而非按词：改句子保留词不该读成漂移，同文件换行说明那句话被改写、应重读。读不到的仓不静默跳过（severity 记 `missing`），理由照 v0.8.0——读取失败与「没有内容」必须可区分。退出码 0 无漂移 / 1 有 drift / 2 有仓读不到 / 3 用法错误，`--update` 拒绝在任何仓读不到时写基线。
+
+**基线就是 v0.4.19 那轮人工读数的固化**：合计 59 claim、`pass` 5 / `pass_with_warnings` 8 / `fail` 0，`doc_lint` 仅 `solid-state-audit/PROTOCOLS.md:50` 一条，清单声明 13/13 为 v0.8.3。不是另测一套。
+
+**变异验证**：把基线副本改成三个错值外加一处门禁版本推进，真实差分输出 3 drift + 1 notice，分类正确，退出码 1；同基线自比得 `no drift: 13 repos match the baseline`，退出码 0。自测 12 条断言离线通过，已接入 `selftest.yml`。
+
+**工具不进 CI 是取舍。** 读 13 个别的仓的 artifact 需要跨仓 token，挂在被审计仓的 runner 上风险大于收益。分工：CI 只跑 `--self-test`（离线、无凭据），差分由人手动跑并提交新基线——与 `claim_scan.py`「工具列候选、登记是人决定」同构。
+
+**没有动的东西**：13 仓 workflow 的 `ref: main` 未改，门禁与扫描器均未改版，13 仓本轮无需重跑 CI。把 `ref` 固定到 commit 这件事，条件是出现「verdict 在无人察觉下变化并影响对外表述」的具体实例，已写入 `OBS-021.next_trigger`。
+
 ## 2027-01-02 — 协议索引 v0.5.41：候选数的绝对值不可比，131→160 与 138→167 是同一组规则（无代码改动）
 
 > 协议索引 v0.5.40 → v0.5.41；`tools/protocol_check.py` 仍为 v0.4.19，`tools/claim_scan.py` 仍为 v0.8.3，本轮无代码改动。
