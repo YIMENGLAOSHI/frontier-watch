@@ -1,7 +1,7 @@
 {
   "repo": "example",
-  "protocols_version": "v0.4.2",
-  "note": "复制到目标仓 protocols/claims.json 后填写；未列出的数字不进门禁。新增字段全部可选。",
+  "protocols_version": "vX.Y.Z",
+  "note": "复制到目标仓 protocols/claims.json 后填写；未列出的数字不进门禁。新增字段全部可选。protocols_version 填写这份台账时 frontier-watch 的 ci.version（形如 vX.Y.Z）；门禁只比较它与当前版本的先后，不用它判定任何结论。",
   "claims": [
     {
       "id": "agent-pipeline-v2",
