@@ -31,7 +31,10 @@
 | 自测 | 14 条断言（四档计数等于总数、`id`/`kind` 永不删除、删除必填字段变 `blocked`、自由文本字段永不 `blocked`、`silent` 必无新消息、`noted` 必有、缺文件返回 3），14/14 |
 | 矩阵一致性 | 858 与上一轮手工脚本逐格相同，blocked 576 完全一致 |
 | CI | run `53302054918`（commit `a9289d4291`）selftest job 7 个工具步骤全部 success，第 9 步 `mutation_probe.py self-test` success |
-| 推送回读 | 工具 13,028 B / 文档 6,901 B / 协议 140,079 B，全部 MATCH、CRLF 0 |
+| 推送回读 | 工具 13,028 B / 文档 6,901 B / 协议 141,136 B，全部 MATCH、CRLF 0 |
+| 13 仓 CI | 13/13 success，`toolkit-sha` 13/13 = `88b0679565`，门禁 `v0.4.21`，59 claim，`pass` 5 / `pass_with_warnings` 8 / `fail` 0，`doc_lint` 1；与上轮 artifact 逐仓比对 **13/13 仓级四元组相同、59/59 claim 零变化** |
+
+**13 仓全量重跑不是形式**：`tools/protocol_check.py` 字节未变，但 13 仓 checkout 的是 `frontier-watch@main`，本轮往这个仓加了 `docs/130`、`docs/129` 提示行、`protocols.json`、`CHANGELOG.md`。实测 13/13 仓 verdict 与上轮完全一致、59 条 claim 的 status/warning 数/note 数零变化——「`frontier-watch` 侧只加文档不影响任何仓判定」由假设变成实测。
 
 **逐仓（claims / 变异体 / blocked / warned / noted / silent）**：ai-compute 9/136/104/16/8/8、cavegs 5/51/35/6/3/7、eda-coverage 2/30/20/4/1/5、evtol-cost 3/45/33/6/3/3、hopto 0/0/0/0/0/0、leo-constellation 4/65/46/7/2/10、materials-ria 6/86/53/8/4/21、medimaging 9/118/72/12/9/25、minilidar-supply 4/58/42/8/4/4、seam 3/44/33/6/3/2、semi-equip 1/6/1/0/0/5、solid-state 11/185/116/36/5/28、surgical-robot 2/34/21/8/1/4。`hopto-audit` 台账为空变不出变异体；`semi-equip-audit` 只 1 条 claim、6 个变异体 5 个静默，样本不足以支撑「该仓字段普遍无读者」。
 
