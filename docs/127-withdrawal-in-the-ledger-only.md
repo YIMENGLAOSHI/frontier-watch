@@ -79,3 +79,33 @@ EV6 的产出不是「又一条告警」，而是指出了一个真实缺陷的�
 - 只查 `claim_status` 声明的撤回。台账里 `note` 写了「此结论已否」但没声明状态的情形，EV6 看不见（当前 0 例）。
 - 只在证据文件内做 id 字符串匹配。改用自然语言写「此解读已撤回」而不写 id 的，会被判成未标记——宁可误报，不猜语义。
 - `can_be_quoted=false` 的 17 条不做任何检查，已在上文说明理由。
+
+## 发布后实测（v0.4.20 已进 13 仓 CI）
+
+13 仓 `workflow_dispatch` 全部 success，`toolkit-sha.txt` 13/13 指向 `504a8ae2d0`，从 `protocol-gate-result` artifact 直读门禁 JSON：
+
+| 项 | 结果 |
+| --- | --- |
+| 可读仓 | 13 / 13（`leo-constellation-audit` 首次 `list_-1` 网络失败，重读成功） |
+| claims 合计 | 59 |
+| verdict | `pass` 5 / `pass_with_warnings` 8 / `fail` 0（与基线逐仓一致） |
+| `doc_lint` | 1（`solid-state-audit/PROTOCOLS.md:50`，未变） |
+| 告警合计 | 17 |
+| **EV6 命中** | **1**，`materials-ria-audit` / `laundering-control-underestimates-refuted` |
+| 基线差分 | `tools/verdict_baseline.py` 退出码 0，无 drift；仅有 `tool_version` v0.4.19 → v0.4.20 与 `toolkit_sha` 两类 notice |
+
+EV6 的原文告警：
+
+```
+unaccepted but results/RETRACTION_LAUNDERING_STUDY.md never names
+'laundering-control-underestimates-refuted': the sentence a reader sees still
+stands, and the withdrawal exists only in the ledger
+```
+
+## 原文已修，告警按设计消失
+
+`results/RETRACTION_LAUNDERING_STUDY.md` 第 22 行未改动（保留为当时解读的记录），其下新增一行撤回标记：点名 claim id `laundering-control-underestimates-refuted`、写明 `claim_status: unaccepted`、给出簇稳健数字（`se_diff=0.026779`、`z=-1.5421`、`p=0.1230`）、指向 `results/CLUSTER_ROBUST.md`。文件 5,484 B → 5,881 B，CRLF 0，commit `42fc5a20c7`，逐字节回读 MATCH。
+
+改后重跑 `materials-ria-audit`（run `53289854503`，success）：EV6 由 warning 变 note——`unaccepted is marked in results/RETRACTION_LAUNDERING_STUDY.md, where a reader will see it`；该仓告警 5 → 4，verdict 仍 `pass_with_warnings`，`n_claims` 6、`doc_lint` 0 均未变，基线差分仍无 drift。
+
+这就是这条检查的工作方式：**告警是缺陷坐标，不是要长期背着的负担。修原文之后它自己会走。**
