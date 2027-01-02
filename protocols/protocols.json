@@ -1,5 +1,5 @@
 {
- "version": "v0.5.42",
+ "version": "v0.5.43",
  "generated": "2026-12-26",
  "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
  "protocols": [
@@ -658,7 +658,7 @@
    "tools/repro_bounds.py",
    "tools/passk_interval.py"
   ],
-  "version": "v0.4.19",
+  "version": "v0.4.20",
   "scanner": {
    "toolkit_path": "tools/claim_scan.py",
    "version": "v0.8.3",
@@ -885,6 +885,18 @@
      "doc_lint": 0
     }
    }
+  },
+  "withdrawal_check": {
+   "gate_check": "EV6 (check_retraction_marked) in tools/protocol_check.py",
+   "scanned": {
+    "claims": 59,
+    "claim_status_declared": 1,
+    "retracted": 1,
+    "can_be_quoted_false": 18
+   },
+   "rule": "claim_status 为 unaccepted/revoked 的 claim，其仓内 evidence 文本必须出现该 claim id，否则 warning：读者看到的句子仍成立，撤回只存在于台账",
+   "why": "台账标记对机器可见，但读者读的是证据文件。materials-ria-audit 的 laundering-control-underestimates-refuted 被标 unaccepted，其证据文件第 22 行仍把被否解读写成断言，全文无 id、无撤回字样。",
+   "scope_decision": "只查撤回态，不含 can_be_quoted=false。实测 59 条中 18 条不可引用，其中 17 条只是引用纪律、无人撤回；首版合并两者命中 19 条/8 仓并翻转 3 仓 verdict，已收窄。"
   }
  },
  "claim_kinds": {
@@ -1530,6 +1542,21 @@
    "regression": "基线值取的是 v0.4.19 那轮人工读数，逐仓一致：合计 59 claim、`pass` 5 / `pass_with_warnings` 8 / `fail` 0，`doc_lint` 仅 `solid-state-audit/PROTOCOLS.md:50` 一条，清单声明 13/13 为 v0.8.3。工具自测 12 条断言（`--self-test`）离线通过，已接入 `selftest.yml`。",
    "open_edge": "只比「最近一次有 artifact 的 run」，中间跳过的 run 抖动看不见；`doc_lint` 按 `file:line` 比较，纯排版位移会被判 drift（有意的噪声）；基线人工 `--update` 写入、无签名，作用是让变化可见而非防止变化；基线只覆盖 verdict 侧，不覆盖台账内容，`n_claims` 变化会报 drift 但改动是否合规仍由门禁判。",
    "next_trigger": "出现「某仓 verdict 在无人察觉的情况下变化、且该变化改变了对外表述或引用」的具体实例——须给出仓、两次 run、两个 verdict 与受影响的结论——才把基线从人工 `--update` 升级为强制门禁：即要求每个仓在 CI 里 pin `frontier-watch` 到具体 commit，并把「门禁版本与本仓声明基线不一致」做成 blocker；在此之前基线只作比对与提示，`ref: main` 保持不变。"
+  },
+  {
+   "id": "OBS-022",
+   "status": "landed",
+   "title": "撤回只写在台账里：被标 unaccepted 的 claim，其证据文件仍把被否解读写成断言",
+   "doc": "docs/127-withdrawal-in-the-ledger-only.md",
+   "date": "2027-01-02",
+   "mechanism": "`claim_status` 与 `can_be_quoted` 是台账字段，读者读的是 `evidence` 指向的原文。台账把某条结论标成撤回，只改变机器与登记人的认知，不改变证据页面上那句话。13 仓 59 条 claim 中声明状态的仅 1 条（`materials-ria-audit` 的 `laundering-control-underestimates-refuted`，`unaccepted`，`can_be_quoted=false`），其证据 `results/RETRACTION_LAUNDERING_STUDY.md`（5,484 B，64 行）第 22 行仍写「对照集**低估**了全领域程度」，全文 `低估` 1 次、`不成立` 0 次、`撤回` 0 次、claim id 0 次。OBS-006 的簇稳健复算（`se_diff=0.026779`、`z=-1.5421`、`p=0.1230`）推翻的正是这句解读，而推翻依据在另一个文件 `results/CLUSTER_ROBUST.md`，顺着第 22 行走不到。于是形成「机器知道撤回、对外表述照旧」的缺口。",
+   "distinct_from": "与 OBS-014（证据内容与 claim 数值是否矛盾）、OBS-002（单位是否承载对象身份）不同层：那些问证据与 claim 是否一致，本条问**撤回动作有没有落到证据侧**，claim 与证据的内容可以完全自洽而撤回仍然缺失。与 OBS-018/019 的版本类观测也不同向：那两条问台账声明的版本对不对、清单写没写版本，都还在台账侧；本条第一次把检查指向「读者实际读到的页面」。此前 EV1–EV5 全部只读台账与仓内文件的存在性/格式，没有一条检查要求台账的某个声明必须在文档里留下痕迹。",
+   "real_forms": "59 条 claim：声明 `claim_status` 1 条（`unaccepted`；`accepted`/`provisional`/`revoked` 各 0），`can_be_quoted=false` 18 条，两者兼具 1 条，仅不可引用 17 条。撤销态证据文件里 claim id 出现 0 次。",
+   "resolution_done": "新增 EV6 `check_retraction_marked()`：`claim_status` ∈ {`unaccepted`,`revoked`} 时，读仓内 evidence 文本，出现 claim id 记 note，未出现记 warning（读者看到的句子仍成立、撤回只在台账）。证据为 URL、无 `--repo`、证据文件不存在三种情形静默（文件缺失归 EV1，不重复报）。不判断被否结论真假，只判断撤回是否到达读者。",
+   "variation": "首版把触发条件写成「撤回态 或 `can_be_quoted=false`」，13 仓回归命中 19 条/8 仓，并把 `surgical-robot-audit`、`minilidar-supply-audit`、`eda-coverage-audit` 从 `pass` 翻成 `pass_with_warnings`——全部来自 17 条「仅不可引用」的 claim，那些是引用纪律而非撤回。收窄到撤回态后命中 1 条/1 仓。该错误在发布前由全量回归暴露，未进 CHANGELOG 成为既成事实。",
+   "regression": "13 仓快照离线对照 v0.4.19 与 v0.4.20：差异 1/13，仅 `materials-ria-audit` 告警 4 → 5，verdict 仍 `pass_with_warnings`；`n_claims`、`doc_lint` 无变化，故 `protocols/verdict-baseline.json` 不需更新，差分应为 `no drift`。自测 178 → 184 条断言（`EV6a`–`EV6f`）离线通过。",
+   "open_edge": "只覆盖 `claim_status` 声明的撤回；台账 `note` 写「此结论已否」但未声明状态的情形看不见（当前 0 例）。仅在证据文件内做 id 字符串匹配，用自然语言写「已撤回」而不写 id 会被判未标记（宁误报不猜语义）。17 条 `can_be_quoted=false` 不检查。",
+   "next_trigger": "出现「某条撤回态 claim 的证据文件被外部引用、且引用方引用的正是被否的那句话」的具体实例，才把 EV6 从 warning 升级为 blocker，并要求撤回标记同时写入 `quote_scope` 之外的正文段落。在此之前，处置方式是改原文加标记使告警自然消失，不得关检查或降级。"
   }
  ],
  "quant_claim_forms": {
