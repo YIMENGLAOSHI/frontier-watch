@@ -1,5 +1,5 @@
 {
- "version": "v0.5.47",
+ "version": "v0.5.48",
  "generated": "2026-12-26",
  "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
  "protocols": [
@@ -1692,6 +1692,22 @@
    "not_landed": "`stat_report` 删除 2/2 静默不动：自测 `S54 absent stat_report is silent` 是明写的设计决定，`STAT_REQUIRED` 不含该字段，2 条真实 `stat_test` 都带它，现网零影响；`claim_status` 删除 1/1 静默不动（不能要求 59 条都声明，EV6 升级路径在 `OBS-022.next_trigger`）；`independence` 5/5、`proportion` 4/5 属 OBS-010 已记的「声明后生效」结构；`general` 类 7 条不加内容约束（等于发明不存在的协议）；`value` 38/46 属 OBS-014 边界。",
    "open_edge": "「同一字段在不同 claim 上有不同读者」这件事只能读代码得知，台账里看不出来。`kind` 既是规则集开关也是字段读者开关，而它是声明方自选——把字段挂在 `general` 下即可让 `evidence`/`source_date`/`can_be_quoted` 全部失效（现网 7 条如此，无一例被滥用，仅作机制记录）。变异测试只覆盖单点改动，不覆盖字段间组合（例如同时删 `value` 与 `unit` 之外的组合）。",
    "next_trigger": "出现下列任一实例时再动：① 某条 `kind=stat_test` 的 claim 缺 `stat_report` 且其结论被对外引用（给出仓 / claim id / 引用处），则把该静默改为 warning；② 某条 claim 的 `claim_status` 被删后其被否结论出现在对外表述里，则把「证据文件出现撤回字样而台账无状态」做成阻塞项；③ `unit` 为空但被下游当量纲使用（给出引用处），则把 EV7 从 warning 升为 blocker。"
+  },
+  {
+   "id": "OBS-025",
+   "status": "landed",
+   "title": "字段读者探针固化成可重跑的工具：四档取代三档，两版门禁之间只动了 49 个变异体",
+   "doc": "docs/130-mutation-probe-tool.md",
+   "date": "2027-01-02",
+   "mechanism": "`docs/129` 的 858 变异体测量是一次性脚本：换一版门禁、加一个字段，就得把脚本重新写对一遍，结论只能用一次。本轮落地 `tools/mutation_probe.py` v0.1.0：对任意 `protocols/claims.json` 逐条 claim、逐个顶层字段做 `delete` 与 `corrupt`（12 个算子：`value ×1.5`、`unit: \"\"`、`can_be_quoted: \"mostly\"`、`source_date: \"not-a-date\"`、`evidence` 指向不存在文件、`derivation: \"TODO\"`、各 `*_pct: 0` 等），进程内 import 同目录门禁重跑，只看该条 claim 输出变化，按四级归类：`blocked`（状态变 `unsupported` 且新增 blocker）/`warned`（新增 warning）/`noted`（只新增 note）/`silent`（状态与全部消息一字不差）。`id` 与 `kind` 永不删除——它们决定适用哪套协议，删了测的就不是字段读者。工具不写被探测的仓，变异体只落临时文件。",
+   "distinct_from": "OBS-024 是那次测量本身（一次），本条是仪器与对账（可重跑）。与 OBS-018（台账声明的版本没有读者）同族但层级不同：那条问单个字段有没有读者，本条问「门禁对字段是否敏感」能否被一条命令复现。与 OBS-014 划清：那条问证据里有没有这个数，本条只问声明被改坏时喊不喊。",
+   "real_forms": "四格（同一探针 × 两版门禁 × 两种 docs 基线，13 仓 59 条 claim 全量 858 变异体）：v0.4.20+空桩 `576/68/43/171`、v0.4.20+真实 docs `576/68/43/171`、v0.4.21+空桩 `576/117/43/122`、v0.4.21+真实 docs `576/117/43/122`。两个结论：①矩阵与 docs 基线无关（`doc_lint` 是仓级检查，不挂 claim）——`docs/129` 在空桩上的测量可直接用于 CI 的真实 docs 条件；②两版门禁之间只有 49 个变异体翻身，`silent 171→122`、`warned 68→117`，`blocked` 与 `noted` 一位没动，这 49 个正是 EV7 抓的 `unit: \"\"`。与 `docs/129` 对齐：其「111 个变成告警」= 68 warning + 43 note，「171 静默」在 v0.4.20 上精确成立，旧数字不改、只改读数方式；现网 v0.4.21 应引用四档 576 / 117 / 43 / 122。逐仓（claims/变异体/blocked/warned/noted/silent）：ai-compute 9/136/104/16/8/8、cavegs 5/51/35/6/3/7、eda-coverage 2/30/20/4/1/5、evtol-cost 3/45/33/6/3/3、hopto 0/0/0/0/0/0、leo-constellation 4/65/46/7/2/10、materials-ria 6/86/53/8/4/21、medimaging 9/118/72/12/9/25、minilidar-supply 4/58/42/8/4/4、seam 3/44/33/6/3/2、semi-equip 1/6/1/0/0/5、solid-state 11/185/116/36/5/28、surgical-robot 2/34/21/8/1/4。",
+   "resolution_done": "发布 `tools/mutation_probe.py` v0.1.0（13,028 B，CRLF 0，blob `32efd6b9fc`，commit `330fd503c5`），含 `--claims` / `--matrix` / `--json` / `--out` / `--max-claims` / `--version` / `--self-test`；claims 文件缺失返回 3 而非崩溃。接入 `.github/workflows/selftest.yml` 第 9 步（1,216 B，blob `b1353d8619`，commit `a9289d4291`）。发布 `docs/130-mutation-probe-tool.md`（6,901 B，blob `efc4f093f6`，commit `83bb17eeef`）；`docs/129` 顶部加口径提示行（10,392 B，blob `e3a73fa72a`，commit `2164e80370`），旧数字保留。",
+   "verification": "①自测 14 条断言（变异体生成、四档计数等于总数、删除与改值都产出行、`id`/`kind` 永不删除、删除必填字段变 `blocked`、自由文本字段永不 `blocked`、`by_field` 覆盖全部字段、`blocked` 必带新消息、`silent` 必无新消息、`noted` 有新消息、缺文件返回 3），本地 14/14。②矩阵 858 与 `docs/129` 手工脚本一致（blocked 576 逐格相同）。③四格对照四行相等性见 `real_forms`。④CI：run `53302054918`（commit `a9289d4291`）selftest job 7 个工具步骤全部 success，第 9 步 `mutation_probe.py self-test` success。⑤推送逐字节回读全部 MATCH，CRLF 0。",
+   "ci_evidence": "frontier-watch `.github/workflows/selftest.yml` run `53302054918`（head `a9289d4291`）conclusion success，steps 4–10 七项自测全 success；工具文件 blob `32efd6b9fc`。13 仓 workflow 不调用本工具，`tools/protocol_check.py` 字节未变（仍 v0.4.21，blob `71affad899`），13 仓 verdict 不受影响。",
+   "not_landed": "不做组合变异（两字段同时改坏可能触发单点触发不到的规则，本层看不到）；不判「反应对不对」（EV7 选 warning 而非 blocker 的强度属 OBS-024 决定）；不把静默清零——`note` 23 条按设计无读者、`derivation` 在未走 reconcile 分支时不该被读，工具的价值是缩短并列明静默清单。",
+   "open_edge": "只做单点变异；`corrupt` 只有 12 个算子，字段类型新增时需要人工补算子；`hopto-audit` 台账为空变不出变异体，`semi-equip-audit` 只有 1 条 claim、6 个变异体中 5 个静默，样本不足以支撑「该仓字段普遍无读者」的读法。",
+   "next_trigger": "出现下列任一情况时重跑 `python tools/mutation_probe.py --matrix <13 仓快照根>` 并对比 `docs/130` 的逐仓表：①任一门禁发布新增或改写字段语义（新检查落地、检查由 warning 升 blocker）；②任一仓 `claims.json` 新增字段或新增 `kind`；③`silent` 总数上升且上升来自非 `note`、非「分支不读」的字段——那说明新字段没有读者，按 OBS-024 的三类实例判定是否落地检查。"
   }
  ],
  "quant_claim_forms": {
