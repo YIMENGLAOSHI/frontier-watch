@@ -102,20 +102,27 @@ P1–P4 是绕过形态，四项全部从绿转红，`blocker` 文案分别落�
 
 13 仓改造后逐字节回读全部 MATCH（2302 B，CRLF 0）。artifact 下载需手动跟随 302 到签名存储地址且不带 `Authorization`，读回内容确认可用。
 
-v0.4.15 下已读回 8 仓的真实 `verdict`（其余 5 仓在发布 v0.4.16 后补）：
+v0.4.16 发布后用 `workflow_dispatch` 触发 13 仓 `protocols.yml`，逐仓从 artifact 读回完整结果（不是 job 级 success，是门禁自己写出的 `verdict`）：
 
-| 仓 | verdict | n_claims | exit | toolkit HEAD |
-|---|---|---|---|---|
-| `surgical-robot-audit` | `pass` | 2 | 0 | `98cf2af47b` |
-| `evtol-cost-audit` | `pass` | 3 | 0 | `98cf2af47b` |
-| `eda-coverage-audit` | `pass` | 2 | 0 | `98cf2af47b` |
-| `medimaging-audit` | `pass_with_warnings` | 9 | 1 | `98cf2af47b` |
-| `materials-ria-audit` | `pass_with_warnings` | 6 | 1 | `98cf2af47b` |
-| `leo-constellation-audit` | `pass_with_warnings` | 4 | 1 | `98cf2af47b` |
-| `cavegs-audit` | `pass_with_warnings` | 5 | 1 | `98cf2af47b` |
-| `hopto-audit` | `pass_with_warnings` | 0 | 1 | `98cf2af47b` |
+| 仓 | verdict | n_claims | exit | run | doc_lint |
+| --- | --- | --- | --- | --- | --- |
+| `surgical-robot-audit` | `pass` | 2 | 0 | 53255054184 | 0 |
+| `solid-state-audit` | `pass_with_warnings` | 11 | 1 | 53255061453 | 1 |
+| `semi-equip-audit` | `pass_with_warnings` | 1 | 1 | 53255107653 | 0 |
+| `seam-audit` | `pass` | 3 | 0 | 53255115345 | 0 |
+| `minilidar-supply-audit` | `pass` | 4 | 0 | 53255122362 | 0 |
+| `medimaging-audit` | `pass_with_warnings` | 9 | 1 | 53255129556 | 2 |
+| `materials-ria-audit` | `pass_with_warnings` | 6 | 1 | 53255214455 | 2 |
+| `leo-constellation-audit` | `pass_with_warnings` | 4 | 1 | 53255222244 | 0 |
+| `hopto-audit` | `pass_with_warnings` | 0 | 1 | 53255271707 | 3 |
+| `evtol-cost-audit` | `pass` | 3 | 0 | 53255279078 | 0 |
+| `eda-coverage-audit` | `pass` | 2 | 0 | 53255286116 | 0 |
+| `cavegs-audit` | `pass_with_warnings` | 5 | 1 | 53255329898 | 0 |
+| `ai-compute-audit` | `pass_with_warnings` | 9 | 1 | 53255336811 | 0 |
 
-这张表与本地回归的差异（`materials-ria-audit` 在 CI 是 `pass_with_warnings`）直接印证了第 5 节的口径说明：本地最小镜像不能替代 CI 判定。`toolkit-sha.txt` 还顺带把"这次跑的是哪一版门禁"变成可核对的字段——此前只能靠人记得。
+合计 claim 59 条（与台账普查一致），`pass` 5 仓、`pass_with_warnings` 8 仓、`fail` 0 仓，`toolkit-sha.txt` 全部指向 `569eed65c3`。`solid-state-audit` 的 11 条 claim 全部 `supported`，它的 `pass_with_warnings` 来自 `doc_lint`（1 处），不是 claim 级告警——这正是此前只能写 "job success" 时看不出来的区别。`hopto-audit` 的 `pass_with_warnings` 来自 EV3.5 新增的 ledger 警告，是 v0.4.16 让它从静默 `pass` 变成可见的那一条。
+
+这张表与本地回归的差异（`materials-ria-audit` 本地 `fail`、CI 为 `pass_with_warnings`）直接印证了第 5 节的口径说明：本地最小镜像不能替代 CI 判定。`toolkit-sha.txt` 还顺带把"这次跑的是哪一版门禁"变成可核对的字段——此前只能靠人记得。
 
 ## 7. 边界，不写成已验证
 
