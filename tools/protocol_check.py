@@ -62,8 +62,35 @@ import sys
 AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k", "ci95", "paired", "repeats"]
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
 BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
+
+# v0.4.17: four false-positive classes the word list never handled. Measured first: all eight
+# doc_lint hits across the 13 repos were one word (已验证) and none of them was a sourceless
+# assertion -- three said the opposite ("不得当已验证能力引用"), two quoted the object under audit
+# or the pre-registration, two gave the source as an inline code path, one wrapped the phrase in a
+# whole-sentence quote. Discrimination was 0/8, so the rule was producing noise, not signal.
+NEGATORS = ("不得", "不可", "不能", "禁止", "不应", "不宜", "勿", "称不上", "算不上", "不是")
+CODE_PATH = re.compile(r"`[^`]*[\w\-./]+\.(?:json|csv|md|py|txt|ya?ml)`")
+REF_LINE = re.compile(r"[\w\-./]+\.(?:md|csv|json|py|txt|ya?ml):\d+")
+SPAN = re.compile(r"[「『\"'\u201c]([^「」『』\"'\u201d]{4,})[」』\"'\u201d]")
+PREREG = re.compile(r"prereg", re.I)
+
+
+def _negated(line, word):
+    """The word sits inside a prohibition, e.g. 不得当已验证能力引用."""
+    idx = line.find(word)
+    if idx < 0:
+        return False
+    return any(n in line[max(0, idx - 8):idx] for n in NEGATORS)
+
+
+def _in_span(line, word):
+    """The word sits inside a quotation of four or more characters: a mention, not an assertion."""
+    for m in SPAN.finditer(line):
+        if word in m.group(1):
+            return True
+    return False
 Z = 1.959963985
-VERSION = "v0.4.16"
+VERSION = "v0.4.17"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 ABSENT_REASON_MIN = 20       # absent date: the claim itself must say why, a repo note does not count
@@ -1818,6 +1845,11 @@ def lint_docs(root):
             if not n.lower().endswith((".md", ".txt")):
                 continue
             p = os.path.join(dp, n)
+            rel_p = os.path.relpath(p, root)
+            # The lint judges this repo's own audit prose. A pre-registration is the object under
+            # audit: rewording it to satisfy a style check would be editing the pre-registration.
+            if PREREG.search(rel_p):
+                continue
             try:
                 text = open(p, encoding="utf-8", errors="replace").read()
             except OSError:
@@ -1835,8 +1867,12 @@ def lint_docs(root):
                 for b in BANNED:
                     pattern = quoted.pattern % re.escape(b)
                     if b in line:
-                        if not re.search(pattern, raw) and "http" not in line:
-                            hits.append((os.path.relpath(p, root), i + 1, b, "line"))
+                        if re.search(pattern, raw) or "http" in line:
+                            continue
+                        if (_negated(line, b) or _in_span(line, b)
+                                or CODE_PATH.search(raw) or REF_LINE.search(raw)):
+                            continue
+                        hits.append((rel_p, i + 1, b, "line"))
                         continue
                     # 真正的跨行断词：本行以短语前半截结尾、下一行以前半截之后开始
                     if "http" in line or "http" in nxt:
@@ -2473,6 +2509,30 @@ def self_test():
                _lg({"zero_claim_reason": "x" * 30}, [{"id": "a"}])))
     expect("EV3h a non-empty ledger without a reason is silent",
            _lg({}, [{"id": "a"}]) == ([], [], []))
+
+    def _lint_case(body, name="doc.md"):
+        with _tf.TemporaryDirectory() as _ld:
+            fp = os.path.join(_ld, name)
+            os.makedirs(os.path.dirname(fp), exist_ok=True)
+            open(fp, "w", encoding="utf-8").write(body)
+            return lint_docs(_ld)
+
+    expect("DL1 a bare assertion still flags",
+           any(x[2] == "已验证" for x in _lint_case("这个方案已验证。\n")))
+    expect("DL2 a negation does not flag",
+           not _lint_case("该主张不得当已验证能力引用。\n"))
+    expect("DL3 a code path counts as a source",
+           not _lint_case("## 已验证锚点图谱（`registry/anchors.json`）\n"))
+    expect("DL4 a file:line reference counts as a source",
+           not _lint_case("| `docs/x.md:12` | C 已验证测量链 |\n"))
+    expect("DL5 a whole-sentence quote is a mention",
+           not _lint_case('核验"这些确由已验证锚点得出"\n'))
+    expect("DL6 a pre-registration file is not linted",
+           not _lint_case("C-M1 已验证测量链。\n", os.path.join("external", "PREREGISTRATION.md")))
+    expect("DL7 a bare quoted word is still a mention",
+           not _lint_case("术语表：「已验证」属于禁用措辞。\n"))
+    expect("DL8 an unrelated banned word still flags",
+           any(x[2] == "显著提升" for x in _lint_case("该方案带来显著提升。\n")))
     print("%s self-test: %d assertions, %d ok, %d failed" % (VERSION, ok + len(fail), ok, len(fail)))
     for f in fail:
         print("  [XX] " + f)
