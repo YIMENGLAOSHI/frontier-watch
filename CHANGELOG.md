@@ -1,3 +1,31 @@
+## 2027-01-02 — 协议索引 v0.5.40：v0.4.19 的 13 仓 CI 实测（无代码改动）
+
+> 协议索引 v0.5.39 → v0.5.40；`tools/protocol_check.py` 仍为 v0.4.19，`tools/claim_scan.py` 仍为 v0.8.3，本轮无代码改动。
+
+**13 仓全部重跑，把 EV5 的输出从本地验证换成 CI 实测。** 13 仓 `workflow_dispatch` 全部完成，`toolkit-sha.txt` 13/13 指向 `4c4179cb48`，从 `protocol-gate-result` artifact 直读：
+
+| 仓 | verdict | n_claims | exit | run | doc_lint | claims_todo |
+| --- | --- | --- | --- | --- | --- | --- |
+| `surgical-robot-audit` | `pass` | 2 | 0 | 53271134759 | 0 | v0.8.3 静默 |
+| `solid-state-audit` | `pass_with_warnings` | 11 | 1 | 53271137565 | 1 | v0.8.3 静默 |
+| `semi-equip-audit` | `pass_with_warnings` | 1 | 1 | 53271140326 | 0 | v0.8.3 静默 |
+| `seam-audit` | `pass` | 3 | 0 | 53271143427 | 0 | v0.8.3 静默 |
+| `minilidar-supply-audit` | `pass` | 4 | 0 | 53271146812 | 0 | v0.8.3 静默 |
+| `medimaging-audit` | `pass_with_warnings` | 9 | 1 | 53271149727 | 0 | v0.8.3 静默 |
+| `materials-ria-audit` | `pass_with_warnings` | 6 | 1 | 53271153613 | 0 | v0.8.3 静默 |
+| `leo-constellation-audit` | `pass_with_warnings` | 4 | 1 | 53271156172 | 0 | v0.8.3 静默 |
+| `hopto-audit` | `pass_with_warnings` | 0 | 1 | 53271159097 | 0 | v0.8.3 静默 |
+| `evtol-cost-audit` | `pass` | 3 | 0 | 53271161773 | 0 | v0.8.3 静默 |
+| `eda-coverage-audit` | `pass` | 2 | 0 | 53271164340 | 0 | v0.8.3 静默 |
+| `cavegs-audit` | `pass_with_warnings` | 5 | 1 | 53271168153 | 0 | v0.8.3 静默 |
+| `ai-compute-audit` | `pass_with_warnings` | 9 | 1 | 53271170564 | 0 | v0.8.3 静默 |
+
+**逐仓 verdict 与 v0.4.18 一致 13/13，合计 59 claim、`pass` 5 / `pass_with_warnings` 8 / `fail` 0，`doc_lint` 仍为 1。** 新产出 blocker 0，warning 仍只有 `hopto-audit` 那条 EV3 既有的空台账提示。
+
+**EV5 在 13 仓全部静默，这是它该有的结果。** 清单已用 v0.8.3 重生成，13 仓 `declared_version` 全为 v0.8.3、`stale` 为真的仓数 0、note 合计 0。也就是说这条检查今天对 verdict 的贡献是 0——它的作用点在下一次扫描规则变更之后：那时旧清单会自己暴露出来，而不是等某个数字被外部引用才被发现。
+
+**`version_lag` 仍为 13/13 真。** 台账声明版本没有变动（11 个 v0.4.2、`solid-state-audit` v0.4.3、`leo-constellation-audit` v0.4.14），门禁从 v0.4.18 走到 v0.4.19 后滞后继续存在，各仓 ledger note 各 1 条，属 `OBS-018` 的既有产出，未在本轮处理。
+
 ## 2027-01-02 — 协议索引 v0.5.39：扫描器 v0.8.3 与门禁 v0.4.19，候选清单开始写自己是谁
 
 > 协议索引 v0.5.38 → v0.5.39；`tools/claim_scan.py` v0.8.2 → v0.8.3（34,851 B → 36,666 B）；`tools/protocol_check.py` v0.4.18 → v0.4.19（142,141 B → 146,182 B，自检 173 → 178）。
