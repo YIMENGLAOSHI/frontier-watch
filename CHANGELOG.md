@@ -1,3 +1,29 @@
+## 2027-01-02 — 协议索引 v0.5.34：13 仓 CI verdict 逐仓读回（无代码改动）
+
+> 协议索引 v0.5.33 → v0.5.34；`tools/protocol_check.py` 仍为 v0.4.16，本轮无代码改动。
+
+**先把上一版留下的"其余 5 仓"补完。** v0.5.33 发布时只能拿到 8 仓 artifact，这一轮 13 仓全部 `workflow_dispatch` 跑完并从 `protocol-gate-result` 直读：`pass` 5 仓、`pass_with_warnings` 8 仓、`fail` 0 仓，合计 claim 59 条（与台账普查一致），`toolkit-sha.txt` 全部指向 `569eed65c3`。
+
+| 仓 | verdict | n_claims | exit | run | doc_lint |
+| --- | --- | --- | --- | --- | --- |
+| `surgical-robot-audit` | `pass` | 2 | 0 | 53255054184 | 0 |
+| `solid-state-audit` | `pass_with_warnings` | 11 | 1 | 53255061453 | 1 |
+| `semi-equip-audit` | `pass_with_warnings` | 1 | 1 | 53255107653 | 0 |
+| `seam-audit` | `pass` | 3 | 0 | 53255115345 | 0 |
+| `minilidar-supply-audit` | `pass` | 4 | 0 | 53255122362 | 0 |
+| `medimaging-audit` | `pass_with_warnings` | 9 | 1 | 53255129556 | 2 |
+| `materials-ria-audit` | `pass_with_warnings` | 6 | 1 | 53255214455 | 2 |
+| `leo-constellation-audit` | `pass_with_warnings` | 4 | 1 | 53255222244 | 0 |
+| `hopto-audit` | `pass_with_warnings` | 0 | 1 | 53255271707 | 3 |
+| `evtol-cost-audit` | `pass` | 3 | 0 | 53255279078 | 0 |
+| `eda-coverage-audit` | `pass` | 2 | 0 | 53255286116 | 0 |
+| `cavegs-audit` | `pass_with_warnings` | 5 | 1 | 53255329898 | 0 |
+| `ai-compute-audit` | `pass_with_warnings` | 9 | 1 | 53255336811 | 0 |
+
+**这比 "job success" 强在哪。** `solid-state-audit` 的 11 条 claim 全部 `supported`，它的 `pass_with_warnings` 来自 `doc_lint` 1 处，不是 claim 级告警；此前只能写 "job success"，这两种情况在日志里长得一样。`hopto-audit` 的 `pass_with_warnings` 来自 EV3.5 新增的 ledger 警告——v0.4.16 之前它是静默 `pass`。
+
+**边界，不写成已验证。** artifact 解决"读得到 verdict"，不解决"verdict 一定正确"；门禁判错时 artifact 只是把错判如实传出来。`evtol-cost-audit` 的 artifact 首次下载失败，重试后读回，属通道波动不是机制问题。
+
 ## 2027-01-02 — 协议索引 v0.5.33 ／ protocol_check v0.4.16：台账消失也是一种通过
 
 > 协议索引 v0.5.32 → v0.5.33；`tools/protocol_check.py` v0.4.15 → v0.4.16。
