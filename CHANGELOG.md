@@ -1,3 +1,30 @@
+## 2027-01-02 — 协议索引 v0.5.37：台账自称的版本与实际门禁脱节（v0.4.18 落地 EV4）
+
+> `tools/protocol_check.py` v0.4.17 → v0.4.18；协议索引 v0.5.36 → v0.5.37；新增 `docs/123-ledger-declared-version.md` 与 `OBS-018`。
+
+**13 个仓都在台账顶层写着自己按哪一版判据集登记，13 个仓都写错了。** 取值分布：v0.4.2 × 11、v0.4.3 × 1（`solid-state-audit`）、v0.4.14 × 1（`leo-constellation-audit`）。同期 13 仓 workflow 全部 checkout `frontier-watch@main`，`toolkit-sha.txt` 13/13 指向同一个 toolkit commit，实际门禁是 v0.4.17。这中间隔着十余次判据变更，台账里一处痕迹都没有。
+
+**11 个仓的 v0.4.2 不是历史事实，是模板残留。** `protocols/claims.example.json` 第 3 行写死 `"protocols_version": "v0.4.2"`，同一条 `note` 却写着「复制到目标仓后填写」。11 个仓的取值与模板逐字相同，说明这一行从未被改过。改过的两个仓恰好印证语义：`leo-constellation-audit` 写 v0.4.14，对应 v0.4.14 落地 `source_date_absent_reason` 并命中它三条 claim 那次；`solid-state-audit` 写 v0.4.3，对应扫描器重扫台账那次。两处都是「该仓最后一次改台账时工具的版本」，不是台账格式版本，也不是协议索引版本。
+
+**这个字段没有读者。** `protocols_version` 在 `tools/protocol_check.py`（139365 B）出现 0 次、`tools/claim_scan.py`（34851 B）0 次、`docs/` 全部 43 个 md 0 次、13 仓 `README.md` 0 次。顺带把台账顶层键的消费者一次查清：只有 `claims` 与 `zero_claim_reason` 被读，`repo`／`note`／`unregistered_note`／`protocols_version` 都不读。前三个不读可以接受，它们是给人看的说明；`protocols_version` 不同——形式是 `vX.Y.Z`，位置在台账顶层，读法像在陈述事实，实际没有任何校验。一个形式与位置都像机器语义、实际无读者的字段，和一句写在文档里的断言没有区别。
+
+**v0.4.18 只做机器能判断的三件事。**
+
+| 情形 | 判定 |
+| --- | --- |
+| 不可解析为 `vX.Y.Z` | warning |
+| 高于当前 `VERSION` | blocker |
+| 低于当前 `VERSION` | note |
+| 缺失 / 相等 | 静默 |
+
+滞后只记 note，不进 `verdict`。这一条是刻意的：版本滞后是常态，升成告警会让 13 个仓同时变色，把真正的告警淹没掉。JSON 的 `ledger` 对象增加 `declared_version`／`tool_version`／`version_lag`，文本输出多一行 `declared version`。自检 167 → 173（EV4a–EV4f）。
+
+**变异抓到唯一一处 verdict 翻转。** 干净合成台账（单条 `general` claim，evidence 与 `--repo` 都指向真实存在的本地文件）五变体对跑：无该字段 `pass_with_warnings`、声明 v0.4.18 不变、**声明 v9.9.9 → `fail`**、声明 `0.4.2` 仍有 1 条 ledger warning、声明 v0.4.2 不变且 `version_lag` 为真。只有「声称按未来判据集写过」是硬错。`leo` 真实台账上的 9 个变体只能证明判定分支正确，因为该台账本地基线本身是 `fail`（缺 repo 上下文时 EV1 找不到 evidence 文件），证明不了 verdict 翻转。
+
+**13 仓回归零差异。** v0.4.17 与 v0.4.18 逐仓对跑：verdict 差异 0/13、逐 claim `status` 差异 0/13、新增 13 条 note 全部是滞后提示、新产出 blocker 与 warning 均为 0（`hopto-audit` 的 warning 是 EV3 既有空台账提示）。
+
+**没改 13 仓的数据。** 改它要回答一个无权代答的问题：这批 claim 究竟写在哪一版判据集下？`solid-state-audit` 的 11 条横跨多次登记，`surgical-robot-audit` 的 2 条是 v0.8.2 扫描器补量级信号后才登记（见其 `note`）。统一改成当前版本是编造，统一改成某个历史版本也是编造。能做的只有两件，都做了：让门禁把这个差异显示出来（EV4），以及让模板不再散播一个假值。
+
 ## 2027-01-02 — 协议索引 v0.5.36：v0.4.17 的 13 仓 CI 实测（无代码改动）
 
 > 协议索引 v0.5.35 → v0.5.36；`tools/protocol_check.py` 仍为 v0.4.17，本轮无代码改动。
