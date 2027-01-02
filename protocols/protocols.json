@@ -1,5 +1,5 @@
 {
-  "version": "v0.5.32",
+  "version": "v0.5.33",
   "generated": "2026-12-26",
   "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
   "protocols": [
@@ -658,7 +658,19 @@
       "tools/repro_bounds.py",
       "tools/passk_interval.py"
     ],
-    "version": "v0.4.15"
+    "version": "v0.4.16",
+    "verdict_artifact": {
+      "artifact_name": "protocol-gate-result",
+      "files": [
+        "protocol-gate.json",
+        "exit-code.txt",
+        "toolkit-sha.txt",
+        "protocol-gate.err"
+      ],
+      "why": "job 日志多次 403，此前只能写 run/job/step 级 success；exit 1 被转成 exit 0 后 CI 绿区分不了 pass 与 pass_with_warnings。改由 --json 把完整结果落盘并 upload-artifact，verdict 与 toolkit HEAD 变成可核对的字段。",
+      "rollout": "13 仓 protocols.yml 全部改造并逐字节回读 MATCH（2302 B，CRLF 0）；门禁判定逻辑与 exit 1 -> 0 的转换未改。"
+    },
+    "evidence_level": "claim-level verdict read back from the protocol-gate-result artifact"
   },
   "claim_kinds": {
     "agent_eval": "EVAL-005",
@@ -1208,6 +1220,22 @@
       "resolution_done": "已把 leo-constellation-audit/docs/RESULTS.md:31 改为与台账一致的表述：口径差异由独立 claim id 与 note 承担，metric 字段未落地，禁止跨 id 混比。不补字段。",
       "open_edge": "修正只覆盖一处已知不实表述，没有能力扫描其他仓文档里同类「声称有某字段/某检查」的句子；这类表述是自然语言，做交叉校验需要解析语义，写不成 schema。",
       "next_trigger": "出现第二个「文档声称台账含某字段或某检查、实测该字段/检查在 13 仓台账或 tools/ 中零存在」的具体实例（须给出仓/文件/行号/原句与实测计数），或出现确有对象身份标注需求且能被机器读取的来源（例如上游台账给每个 claim 一个稳定的 metric 标识符）时，才考虑落地 metric 字段与同 metric 多值并存检查，并同跑 13 仓全量回归给出逐仓 verdict 差异；在此之前不补空字段、不做 unit 级并存检测。"
+    },
+    {
+      "id": "OBS-016",
+      "title": "清空台账或删掉台账文件即可让门禁无痕变绿",
+      "doc": "docs/121-ledger-presence.md",
+      "date": "2027-01-02",
+      "status": "landed",
+      "mechanism": "v0.4.15 的 main() 只有 `if os.path.exists(args.claims)`：文件不存在或 `claims: []` 时 claims=[]，n_claims=0、results=[]、verdict=pass、exit 0，既无 blocker 也无 warning。任何人删掉 protocols/claims.json 或把 claims 置空，CI 立刻回绿，而 n_claims / results / verdict 三个字段都看不出这件事发生过。这是本工具唯一一条不留痕迹的绕过：OBS-006、OBS-010 这类删声明回绿至少在台账里留一处字段缺失可查，这一条连痕迹都没有。",
+      "distinct_from": "与 OBS-006 / OBS-010 方向相同但性质不同：那两条是「规则只在声明后生效」，删声明可退回旧形态，退回后旧形态本身是合法的、只是不再被检查；本条是「台账可以消失」，消失后没有任何对象可检查，也没有任何字段记录它消失过。与 OBS-013 / OBS-015 同属字段审计的产物，但对象不是某个字段，是台账这个文件本身。",
+      "real_forms": "13 仓远端 main 普查：claim 总数 59，缺 claims.json 的仓 0，claims 为空的仓 1（hopto-audit，带 73 字符 zero_claim_reason，合规），非空台账仍带 zero_claim_reason 的仓 1（semi-equip-audit，1 条 claim、理由 330 字符，开头写明「曾经为空，现为 1 条」，是时态记录不是矛盾）。",
+      "why_not_built": "「有理由 + 非空台账 = 自相矛盾 -> blocker」这条看似自然的检查被实测否掉：semi-equip-audit 把该字段当成带时间轴的说明在用，写的是正确的记录，加检查等于否掉正确记录。工具对 independence.unknown_reason 与 n_units 之所以能直接 blocker，是因为那两个字段描述同一时点的同一对象，zero_claim_reason 的实际用法不是这样。",
+      "resolution_done": "v0.4.16 落地 EV3 六条：文件不存在 -> blocker；claims 非 list -> blocker；0 条且无理由 -> blocker；0 条且理由 strip 后 < 20 字符 -> blocker；0 条且理由 >= 20 字符 -> warning（保持可见）；非空台账带理由 -> note（记为历史状态）。JSON 新增顶层 ledger 字段。自检 151 -> 159 断言。",
+      "variation": "真实台账构造四种绕过，两版对跑：正常仓 claims: [] 不给理由 pass -> fail；正常仓删 claims.json pass -> fail；零台账仓删理由 pass -> fail；零台账仓理由写「无」pass -> fail。合规零台账 pass -> pass_with_warnings（预期变化）；正常仓原样两版均 pass（零回归）。",
+      "regression": "13 仓最小镜像两版对跑，逐仓 verdict 与逐条 status 一致 12/13，唯一变化是 hopto-audit pass -> pass_with_warnings（EV3.5）。分布 pass 7 / pass_with_warnings 5 / fail 1 -> pass 6 / pass_with_warnings 6 / fail 1。本地镜像只含被引用的 evidence 文件，materials-ria-audit 本地两版均 fail 而 CI 为 pass_with_warnings，故一致数只用于两版对比，不代表 CI 判定。",
+      "open_edge": "EV3 只检查台账存在且有理由，不检查理由是否真实：hopto-audit 的理由指向 external/PREREGISTRATION.md，本轮未解析该文件核对「确实无实测结果」。20 字符门槛沿用 source_date_absent_reason 的经验值，不是测出来的判别力，挡得住「无」「N/A」「待补」，挡不住一句 20 字的敷衍。zero_claim_reason 被用作时态记录时只给 note，不判断该记录是否与台账历史一致——那需要读 git 历史，门禁当前不读。",
+      "next_trigger": "出现一条理由为真但不成立的实例（具体形态：zero_claim_reason 声称「证据里没有该数字」，而该仓 evidence 指向的文件里明写该数字与其来源日期，须给出仓 / 文件 / 行号）时，才把理由与证据文本做交叉校验，并同跑 13 仓全量回归给出逐仓 verdict 差异；在此之前只做存在性与长度检查。"
     }
   ],
   "quant_claim_forms": {
