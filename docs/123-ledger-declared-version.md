@@ -142,3 +142,29 @@ v0.4.17 与 v0.4.18 在 13 仓真实台账上逐仓对跑（同一 `--claims`、
 - **不把滞后升为 warning**：滞后是常态，升告警会 13 仓同时变色
 
 `next_trigger`：出现「台账声明的版本与实际判定集不符、且该不符改变了结论」的具体实例——例如某仓 claim 依赖一个只在更高版本才引入的字段，而该字段在那仓声明的版本里语义不同——才考虑引入 per-check 引入版本表，并把滞后从 note 升为 warning。在此之前，滞后只作信息输出。
+
+## 13 仓 CI 实测（v0.4.18）
+
+13 仓 `workflow_dispatch` 全部完成，`toolkit-sha.txt` 一致指向 `1e20c59f05`，从 `protocol-gate-result` artifact 直读：
+
+| 仓 | verdict | n_claims | exit | declared | lag |
+| --- | --- | --- | --- | --- | --- |
+| `surgical-robot-audit` | `pass` | 2 | 0 | v0.4.2 | True |
+| `solid-state-audit` | `pass_with_warnings` | 11 | 1 | v0.4.3 | True |
+| `semi-equip-audit` | `pass_with_warnings` | 1 | 1 | v0.4.2 | True |
+| `seam-audit` | `pass` | 3 | 0 | v0.4.2 | True |
+| `minilidar-supply-audit` | `pass` | 4 | 0 | v0.4.2 | True |
+| `medimaging-audit` | `pass_with_warnings` | 9 | 1 | v0.4.2 | True |
+| `materials-ria-audit` | `pass_with_warnings` | 6 | 1 | v0.4.2 | True |
+| `leo-constellation-audit` | `pass_with_warnings` | 4 | 1 | v0.4.14 | True |
+| `hopto-audit` | `pass_with_warnings` | 0 | 1 | v0.4.2 | True |
+| `evtol-cost-audit` | `pass` | 3 | 0 | v0.4.2 | True |
+| `eda-coverage-audit` | `pass` | 2 | 0 | v0.4.2 | True |
+| `cavegs-audit` | `pass_with_warnings` | 5 | 1 | v0.4.2 | True |
+| `ai-compute-audit` | `pass_with_warnings` | 9 | 1 | v0.4.2 | True |
+
+逐仓 verdict 与 v0.4.17 一致 13/13，合计 59 claim、`pass` 5 / `pass_with_warnings` 8 / `fail` 0，`doc_lint` 仍为 1。13 仓 `version_lag` 全部为真，ledger 各新增 note 1 条，新产出 blocker 与 warning 均为 0（`hopto-audit` 的 warning 是 EV3 既有空台账提示）。
+
+`declared_version` 从 artifact 读回与普查值逐仓相符：11 个 v0.4.2、`solid-state-audit` v0.4.3、`leo-constellation-audit` v0.4.14。此后任一仓的 gate JSON 都能读到「这份台账照哪一版判据集写」以及它落后多少，这个信息此前不存在。
+
+取证边界：v0.4.17 那轮的 artifact 读取只保存了汇总，未留存逐 claim `status`，所以 CI 层只比 verdict 与总数；claim 级一致性由本地对 13 仓全部 59 条 claim 的两版逐条对跑承担（差异 0/13）。
