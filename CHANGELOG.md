@@ -1,3 +1,15 @@
+## 2027-01-02 — 协议索引 v0.5.30：13 仓 CI 证据补进台账（无代码改动）
+
+> 协议索引 v0.5.29 → v0.5.30；`tools/protocol_check.py` 仍为 v0.4.15，本轮无代码改动。
+
+**v0.5.29 发布时只拿到 2 仓 job 级证据，剩下 11 仓缺。这一轮补上了。** 逐仓 `workflow_dispatch` 触发 `protocols.yml`，13 仓全部 `completed success`，job 级 `protocol-gate` 全部 success，`Run protocol gate` 步全部 success。`frontier-watch` 自身 selftest run `53160325291` @ `e3d8eb9528`，job `164619197026` 11 步全 success，含 `protocol_check.py self-test`（151 assertions）。
+
+**这比 tree 列表核验更强，不只是"再确认一次"。** 上一轮的核验是拿 `git/trees/main?recursive=1` 的路径集合做字符串比对；CI 里 `--repo .` 指向的是真 checkout 出来的工作树，`os.path.exists` 在真实文件系统上逐条跑。两个证据说的是两件事：tree 核验证明路径登记正确，CI 绿证明门禁在真实仓里能跑通且不误拦。13 仓全绿还顺带说明 `evidence_extra`（只在 `materials-ria-audit` 有一条）在真实仓里可用。
+
+**上轮遗留的 dispatch 失败已消除。** `evtol-cost-audit` 的 `workflow_dispatch` 在 v0.4.14 那次因通道超时未触发，本轮 run `53244627986` / job `164887627736` success，第一次拿到它的 CI 证据。
+
+**证据强度照旧划线。** job 日志多次 403，证据只到 run / job / step 级，不写成"读出了 verdict 行"。CI 里 `exit 1` 被 workflow 转成 `exit 0` 并打 `::warning::`，所以 CI 绿只保证不是 `exit 2`，区分不了 `pass` 与 `pass_with_warnings`——要逐仓 verdict 只能看本地回归，那份在 v0.5.29 条目里。
+
 ## 2027-01-01 — 协议索引 v0.5.29 ／ protocol_check v0.4.15：证据文件在不在，从人工纪律变成机器拦截
 
 > 协议索引 v0.5.28 → v0.5.29；`tools/protocol_check.py` v0.4.14 → v0.4.15。
