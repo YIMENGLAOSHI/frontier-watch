@@ -63,7 +63,7 @@ AGENT_REQUIRED = ["id", "kind", "evidence", "k", "n", "pass_at_k", "pass_pow_k",
 STAT_REQUIRED = ["id", "kind", "evidence", "multiplicity", "power", "leak_status"]
 BANNED = ["显著提升", "大幅提升", "基本成立", "大致可靠", "已验证", "毋庸置疑", "业界领先", "完全解决"]
 Z = 1.959963985
-VERSION = "v0.4.15"
+VERSION = "v0.4.16"
 # 精度等级：声明只能比日期更粗，不能更细。粗精度是合法结论，缺声明不是。
 DATE_PRECISION = {"year": 1, "month": 2, "day": 3}
 ABSENT_REASON_MIN = 20       # absent date: the claim itself must say why, a repo note does not count
@@ -2450,12 +2450,82 @@ def self_test():
            and n(_st({"id": "s", "claim_status": "unaccepted"}), "declared"))
     expect("EV2c absent claim_status is silent",
            _st({"id": "s"}) == ([], [], []))
+    _lg_exist = os.path.abspath(__file__)
+    _lg_missing = os.path.join(_tf.gettempdir(), "zz_no_such_claims_ledger.json")
+
+    def _lg(d, cl, p=_lg_exist):
+        return check_ledger(d, cl, p)
+
+    expect("EV3a empty ledger without a reason blocks",
+           b(_lg({}, []), "without zero_claim_reason"))
+    expect("EV3b a blank reason blocks",
+           b(_lg({"zero_claim_reason": "   "}, []), "without zero_claim_reason"))
+    expect("EV3c a reason under 20 chars blocks",
+           b(_lg({"zero_claim_reason": "no data yet"}, []), "too short to check"))
+    expect("EV3d 20 chars is a warning, not a blocker",
+           (lambda r: not r[0] and bool(r[1]))(_lg({"zero_claim_reason": "x" * 20}, [])))
+    expect("EV3e a missing claims file blocks",
+           b(_lg({}, [], _lg_missing), "claims file not found"))
+    expect("EV3f claims that are not a list block",
+           b(_lg({"claims": {}}, {}), "must be a list"))
+    expect("EV3g a reason on a non-empty ledger is a note",
+           (lambda r: not r[0] and not r[1] and bool(r[2]))(
+               _lg({"zero_claim_reason": "x" * 30}, [{"id": "a"}])))
+    expect("EV3h a non-empty ledger without a reason is silent",
+           _lg({}, [{"id": "a"}]) == ([], [], []))
     print("%s self-test: %d assertions, %d ok, %d failed" % (VERSION, ok + len(fail), ok, len(fail)))
     for f in fail:
         print("  [XX] " + f)
     if not fail:
         print("selftest: PASS")
     return 0 if not fail else 1
+
+
+ZERO_CLAIM_MIN_REASON = 20
+
+
+def check_ledger(data, claims, path):
+    """EV3: the ledger itself, not any single claim.
+
+    Two things are checked. A ledger with zero claims must carry zero_claim_reason of at least
+    ZERO_CLAIM_MIN_REASON characters, because "empty by evidence" and "empty by omission" look
+    identical in every other field. A missing claims file blocks outright: it reads as zero claims,
+    so deleting the file would otherwise pass the gate with nothing written down.
+
+    A zero_claim_reason kept on a non-empty ledger is only a note. semi-equip-audit uses the field
+    that way on purpose -- it says "was empty, is now 1 claim" and explains where the remaining
+    numbers went -- so treating reason-plus-claims as a contradiction would reject a correct record.
+    """
+    blockers, warns, notes = [], [], []
+    if not os.path.exists(path):
+        blockers.append("claims file not found: %s -- an absent ledger reads as zero claims, so "
+                        "removing the file would pass the gate without a trace; restore the file "
+                        "and declare zero_claim_reason there instead" % path)
+        return blockers, warns, notes
+    if not isinstance(claims, list):
+        blockers.append("claims must be a list, got %s: the ledger cannot be enumerated"
+                        % type(claims).__name__)
+        return blockers, warns, notes
+    reason = data.get("zero_claim_reason") if isinstance(data, dict) else None
+    if claims:
+        if reason is not None:
+            notes.append("zero_claim_reason is declared on a ledger holding %d claims: kept as a "
+                         "record of the earlier empty state, not read as a contradiction"
+                         % len(claims))
+        return blockers, warns, notes
+    txt = str(reason or "").strip()
+    if not txt:
+        blockers.append("ledger declares 0 claims without zero_claim_reason: an empty ledger has to "
+                        "say why it is empty, otherwise a cleared or truncated ledger is "
+                        "indistinguishable from a finished one")
+    elif len(txt) < ZERO_CLAIM_MIN_REASON:
+        blockers.append("zero_claim_reason is too short to check (%d chars < %d): name what is "
+                        "missing and where it would have come from"
+                        % (len(txt), ZERO_CLAIM_MIN_REASON))
+    else:
+        warns.append("ledger declares 0 claims, so nothing was checked: the reason is on record "
+                     "(%s)" % txt[:60])
+    return blockers, warns, notes
 
 
 def main():
@@ -2471,6 +2541,7 @@ def main():
         return self_test()
 
     claims = []
+    data = {}
     if os.path.exists(args.claims):
         try:
             data = json.load(open(args.claims, encoding="utf-8"))
@@ -2482,6 +2553,16 @@ def main():
     n_stat_claims = sum(1 for c in claims if c.get("kind") == "stat_test")
     results = []
     worst = 0
+
+    # v0.4.16 / EV3: before this, an empty ledger passed without a trace. `claims: []`, or no
+    # claims file at all, produced n_claims=0 with no blocker and no warning, so removing the
+    # ledger turned the gate green and nothing downstream could tell it had happened. Every other
+    # bypass in this tool leaves a record (OBS-006, OBS-010); this one left none (OBS-016).
+    ledger_blockers, ledger_warns, ledger_notes = check_ledger(data, claims, args.claims)
+    if ledger_blockers:
+        worst = max(worst, 2)
+    elif ledger_warns:
+        worst = max(worst, 1)
     for c in claims:
         kind = c.get("kind")
         if kind == "agent_eval":
@@ -2522,6 +2603,10 @@ def main():
 
     out = {"protocols": ["EVAL-005", "STAT-006"], "version": VERSION, "n_claims": len(claims),
            "results": results,
+           "ledger": {"file": args.claims, "exists": os.path.exists(args.claims),
+                      "n_claims": len(claims),
+                      "blockers": ledger_blockers, "warnings": ledger_warns,
+                      "notes": ledger_notes},
            "coarse_source_date_claims": coarse,
            "doc_lint": [{"file": f, "line": l, "phrase": p, "kind": k} for f, l, p, k in lint],
            "verdict": {0: "pass", 1: "pass_with_warnings", 2: "fail"}[worst]}
@@ -2544,6 +2629,14 @@ def main():
             print("\ndoc lint (%d):" % len(lint))
             for f, l, p, k in lint:
                 print("    %s:%d  '%s' without source (%s)" % (f, l, p, k))
+        if ledger_blockers or ledger_warns or ledger_notes:
+            print("\nledger (%s): %d claims" % (args.claims, len(claims)))
+            for _lg_b in ledger_blockers:
+                print("    blocker: " + _lg_b)
+            for _lg_w in ledger_warns:
+                print("    warning: " + _lg_w)
+            for _lg_n in ledger_notes:
+                print("    note:    " + _lg_n)
         print("\nverdict: " + out["verdict"])
     return worst
 
