@@ -1,3 +1,31 @@
+## 2027-01-02 — 协议索引 v0.5.36：v0.4.17 的 13 仓 CI 实测（无代码改动）
+
+> 协议索引 v0.5.35 → v0.5.36；`tools/protocol_check.py` 仍为 v0.4.17，本轮无代码改动。
+
+**把 13 仓全部重跑一遍，看排除规则在真实仓库上的效果。** 13 仓 `workflow_dispatch` 全部完成，`toolkit-sha.txt` 一致指向 `95a1405416`，从 `protocol-gate-result` artifact 直读：
+
+| 仓 | verdict | n_claims | exit | run | doc_lint |
+| --- | --- | --- | --- | --- | --- |
+| `surgical-robot-audit` | `pass` | 2 | 0 | 53262619838 | 0 |
+| `solid-state-audit` | `pass_with_warnings` | 11 | 1 | 53262623311 | 1 |
+| `semi-equip-audit` | `pass_with_warnings` | 1 | 1 | 53262666850 | 0 |
+| `seam-audit` | `pass` | 3 | 0 | 53262669742 | 0 |
+| `minilidar-supply-audit` | `pass` | 4 | 0 | 53262672857 | 0 |
+| `medimaging-audit` | `pass_with_warnings` | 9 | 1 | 53262687181 | 0 |
+| `materials-ria-audit` | `pass_with_warnings` | 6 | 1 | 53262690341 | 0 |
+| `leo-constellation-audit` | `pass_with_warnings` | 4 | 1 | 53262693324 | 0 |
+| `hopto-audit` | `pass_with_warnings` | 0 | 1 | 53262696641 | 0 |
+| `evtol-cost-audit` | `pass` | 3 | 0 | 53262699864 | 0 |
+| `eda-coverage-audit` | `pass` | 2 | 0 | 53262708907 | 0 |
+| `cavegs-audit` | `pass_with_warnings` | 5 | 1 | 53262712296 | 0 |
+| `ai-compute-audit` | `pass_with_warnings` | 9 | 1 | 53262715263 | 0 |
+
+**`doc_lint` 合计 8 → 1，逐仓 verdict 与 v0.4.16 一致 13/13。** `medimaging-audit` 2 → 0、`materials-ria-audit` 2 → 0、`hopto-audit` 3 → 0，`solid-state-audit` 1 → 1。四仓 verdict 不变不是巧合：`medimaging-audit` 与 `materials-ria-audit` 的 `pass_with_warnings` 另有 claim 级告警，`hopto-audit` 另有 EV3.5 的 ledger 警告，`doc_lint` 从来不是它们判定的唯一来源。所以消掉这 7 条假警不改任何一个仓的结论，改的是维护者还会不会去看这条检查。
+
+**保留的那 1 条是这版唯一的目的。** `solid-state-audit/PROTOCOLS.md:50`「5.4 已验证但未满足的告警不靠放宽格式消除」——把告警从 8 条压到 1 条，留下的必须是需要人动手的那条，而不是把 8 条一起归零。归零很容易做到：删掉 `已验证` 这个词就行，但那样连"不得当已验证能力引用"这种正确写法都写不出来了。
+
+**`frontier-watch` 自身 selftest 四次推送各跑一次，全部 success**（`a4cf6c3f99`、`78f81fbb1b`、`31ab63e7b9`、`95a1405416`）。
+
 ## 2027-01-02 — protocol_check v0.4.17 ／ 协议索引 v0.5.35：措辞检查判了八次，八次全错
 
 > `tools/protocol_check.py` v0.4.16 → v0.4.17；协议索引 v0.5.34 → v0.5.35。
