@@ -1,5 +1,5 @@
 {
- "version": "v0.5.46",
+ "version": "v0.5.47",
  "generated": "2026-12-26",
  "scope": "验收协议索引：每个协议给出必填字段、硬规则与对位仓库",
  "protocols": [
@@ -1657,6 +1657,41 @@
     ],
     "note": "本轮无门禁代码改动，13 仓 dispatch 全部 success，5/8/0 与 v0.5.44 一致；toolkit_sha 变化只因 frontier-watch main 新增文档提交。artifact 下载首次遇到 WinError 10060（脚本未捕获 URLError），修脚本后重试成功，未静默跳过。"
    }
+  },
+  {
+   "id": "OBS-024",
+   "status": "landed",
+   "title": "858 个变异体里 171 个静默：字段有没有读者，要按 kind 和分支分别量",
+   "doc": "docs/129-mutation-matrix.md",
+   "date": "2027-01-02",
+   "mechanism": "对 13 仓 59 条真实 claim 的每个顶层字段做单点删除与改值，共 858 个变异体，逐次重跑门禁只看该条 claim 的输出变化：576 个被拦成 `unsupported`（67.1%），111 个变成告警（12.9%），171 个完全静默（19.9%）。静默不是一种东西：`note` 23 条按设计就没有读者；`derivation` 24 条、`quote_scope` 4 条、`deviation_pct` 2 条属于「该 claim 走的判定分支不读它」；`evidence` 7 条、`source_date` 8 条、`can_be_quoted` 2 条、`distribution`/`evidence_extra` 各 1 条全部落在 `kind=general` 与 `kind=stat_test`——`general` 只吃一条 `no protocol applies` 警告，携带的字段一个都不校验；只有 `unit` 写成空字符串是真缺口：50 条里有 49 条判 `supported`，而 `unit` 是数值的对象身份（OBS-002）。必填字段的存在性检查是真的活着：删除 `value`/`unit`/`reconciled`/`evidence` 全部 50~59/59 被拦，21 个字段里 12 个的删除变异 100% 被拦。",
+   "distinct_from": "与 OBS-018（台账声明的版本没有读者）同族但把个案做成矩阵：那条是一个字段、一处实例，本条是 858 个变异体逐字段量「改坏了喊不喊」。与 OBS-014（证据内容与 claim 数值是否矛盾）划清：那条问证据里有没有这个数，本条问门禁对所声明的字段是否敏感；`value` 的 38 条静默正是 OBS-014 边界在这一层的投影，不重复落地。与 OBS-023 衔接：那轮发现 `kind` 是 EVAL-005 规则集的主开关，本轮证明它同时是**字段读者**的开关——同一份 `evidence`/`source_date`/`can_be_quoted` 在 `general` 类下没有任何检查。",
+   "real_forms": "858 变异体：blocked 576 / warned 111 / silent 171。按字段：`unit` corrupt 49/50 静默、`value` corrupt 38/46、`note` delete 23/23、`derivation` 24/48、`evidence` delete 7/59（全 general）、`independence` delete 5/5、`source_date` 12/102、`proportion` delete 4/5、`quote_scope` delete 4/37、`stat_report` delete 2/2、`can_be_quoted` 2/102、`claim_status` delete 1/1、`deviation_pct` 2/8、`distribution`/`evidence_extra` 各 1/1。13 仓 50 条 `unit` 全部非空。",
+   "resolution_done": "新增 EV7：`unit` 存在但不是字符串 → warning；是字符串但 strip+lower 后落在 ASCII 占位符表（空串、空白、`-`、`--`、`n/a`、`na`、`none`、`null`、`unknown`、`tbd`、`todo`、`?`）→ warning「carries nothing」。中文「无量纲」等真实陈述不进表（与 OBS-017 八词表同一取向：不给废话制造合规外观）。选 warning 不选 blocker：现网 50 条全非空、零误报，但无量纲量存在合法写法，blocker 会把未来合法写法挡在门外。",
+   "verification": {
+    "self_test": "184 -> 189 条断言（EV7a-EV7e），离线通过",
+    "mutation_recall": "13 仓 50 条 unit 全部改空，v0.4.21 报出 50/50（v0.4.20 只报 1/50）",
+    "local_regression": "v0.4.20 vs v0.4.21 在 13 仓 59 条 claim 上差异 0 条，告警 17 -> 17（本地 stub docs 基线）"
+   },
+   "ci_evidence": {
+    "toolkit_sha": "d1bca6c8ac",
+    "runs": 13,
+    "readable": 13,
+    "n_claims": 59,
+    "verdict": {
+     "pass": 5,
+     "pass_with_warnings": 8,
+     "fail": 0
+    },
+    "doc_lint": 1,
+    "warnings_total": 16,
+    "ev7_hits": 0,
+    "baseline_diff_exit": 0,
+    "drift": 0
+   },
+   "not_landed": "`stat_report` 删除 2/2 静默不动：自测 `S54 absent stat_report is silent` 是明写的设计决定，`STAT_REQUIRED` 不含该字段，2 条真实 `stat_test` 都带它，现网零影响；`claim_status` 删除 1/1 静默不动（不能要求 59 条都声明，EV6 升级路径在 `OBS-022.next_trigger`）；`independence` 5/5、`proportion` 4/5 属 OBS-010 已记的「声明后生效」结构；`general` 类 7 条不加内容约束（等于发明不存在的协议）；`value` 38/46 属 OBS-014 边界。",
+   "open_edge": "「同一字段在不同 claim 上有不同读者」这件事只能读代码得知，台账里看不出来。`kind` 既是规则集开关也是字段读者开关，而它是声明方自选——把字段挂在 `general` 下即可让 `evidence`/`source_date`/`can_be_quoted` 全部失效（现网 7 条如此，无一例被滥用，仅作机制记录）。变异测试只覆盖单点改动，不覆盖字段间组合（例如同时删 `value` 与 `unit` 之外的组合）。",
+   "next_trigger": "出现下列任一实例时再动：① 某条 `kind=stat_test` 的 claim 缺 `stat_report` 且其结论被对外引用（给出仓 / claim id / 引用处），则把该静默改为 warning；② 某条 claim 的 `claim_status` 被删后其被否结论出现在对外表述里，则把「证据文件出现撤回字样而台账无状态」做成阻塞项；③ `unit` 为空但被下游当量纲使用（给出引用处），则把 EV7 从 warning 升为 blocker。"
   }
  ],
  "quant_claim_forms": {
